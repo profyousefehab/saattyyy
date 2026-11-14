@@ -1,5 +1,12 @@
 import type { LeaveRecord, RateRecord, Settings, WorkSession } from '@/lib/db';
-import { cairoDateKey, cairoMonthKey, wallTimeToMs } from '@/lib/time';
+import {
+  cairoDateKey,
+  cairoMonthKey,
+  isDateInPayrollCycle,
+  payrollCycleRange,
+  payrollKeyForTimestamp,
+  wallTimeToMs,
+} from '@/lib/time';
 
 export interface LedgerData {
   sessions: WorkSession[];
@@ -126,7 +133,7 @@ export function summarizeDay(data: LedgerData, dateKey: string, now: number): Da
 }
 
 /**
- * Summarizes a given month.
+ * Summarizes a given month (calendar-month boundary, kept for backward compatibility).
  * IMPORTANT: Unfinished sessions (endedAt === null) are included in the `days` list
  * so they can be viewed in the log, but are NOT counted towards finalized earnings,
  * hours worked, or worked day count until the session is formally ended.
@@ -167,4 +174,64 @@ export function summarizeMonth(data: LedgerData, monthKey: string, now: number):
     leaveUsed,
     leaveRemaining,
   };
+}
+
+/**
+ * Summarizes a payroll cycle (25th of prev month → 24th of this month).
+ *
+ * Sessions are assigned to a payroll cycle based on the Cairo-date of their startedAt.
+ * Leaves are assigned based on their date key.
+ *
+ * This replaces summarizeMonth for all payroll-facing views.
+ */
+export function summarizePayroll(data: LedgerData, payrollKey: string, now: number): MonthSummary {
+  const range = payrollCycleRange(payrollKey);
+
+  const days: DayEntry[] = data.sessions
+    .filter((session) => isDateInPayrollCycle(cairoDateKey(session.startedAt), payrollKey))
+    .map((session) => ({
+      session,
+      dateKey: cairoDateKey(session.startedAt),
+      durationMs: sessionDurationMs(session, now),
+      earningsPiastres: sessionEarningsPiastres(session, data.rates, now),
+    }))
+    .sort((a, b) => b.session.startedAt - a.session.startedAt);
+
+  // Only finalized (completed) sessions count towards official earnings and hours
+  const completedDays = days.filter((day) => day.session.endedAt !== null);
+  const workedMs = completedDays.reduce((sum, day) => sum + day.durationMs, 0);
+  const earningsPiastres = completedDays.reduce((sum, day) => sum + day.earningsPiastres, 0);
+  const workedDayCount = new Set(completedDays.map((day) => day.dateKey)).size;
+
+  const cycleLeaves = data.leaves.filter((leave) =>
+    isDateInPayrollCycle(leave.date, payrollKey),
+  );
+  const leaveUsed = cycleLeaves.length;
+  const leaveRemaining = Math.max(0, data.settings.leaveAllowance - leaveUsed);
+
+  // Use start of payroll cycle for rate lookup on past cycles, or now for current cycle
+  const currentPayrollKey = payrollKeyForTimestamp(now);
+  const cycleStart = wallTimeToMs(range.startDateKey, 0, 0);
+  const rateTime = payrollKey === currentPayrollKey ? now : cycleStart;
+  const rate = rateRecordAt(data.rates, rateTime).piastresPerHour;
+  const targetPiastres = Math.round(
+    data.settings.plannedWorkdays * (data.settings.dailyTargetMinutes / 60) * rate,
+  );
+
+  return {
+    days,
+    workedMs,
+    earningsPiastres,
+    workedDayCount,
+    targetPiastres,
+    leaveUsed,
+    leaveRemaining,
+  };
+}
+
+/**
+ * Get all leaves that fall within a payroll cycle.
+ */
+export function payrollLeaves(leaves: LeaveRecord[], payrollKey: string): LeaveRecord[] {
+  return leaves.filter((leave) => isDateInPayrollCycle(leave.date, payrollKey));
 }

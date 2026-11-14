@@ -1,6 +1,6 @@
 import type ExcelJS from 'exceljs';
-import { sessionRateSegments, summarizeMonth, type LedgerData, type RateSegment } from '@/lib/calculations';
-import { formatClock, formatDayLabel, formatMonthLabel } from '@/lib/time';
+import { sessionRateSegments, summarizePayroll, payrollLeaves, type LedgerData, type RateSegment } from '@/lib/calculations';
+import { formatClock, formatDayLabel, formatPayrollLabels, payrollCycleRange } from '@/lib/time';
 
 const MS_PER_HOUR = 3_600_000;
 const HEADER_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF5F0' } };
@@ -9,36 +9,54 @@ const MONEY_FORMAT = '#,##0.00';
 const HOURS_FORMAT = '0.00';
 const COLUMN_COUNT = 5;
 
-export async function exportMonthReport(monthKey: string, ledger: LedgerData): Promise<void> {
+export async function exportPayrollReport(payrollKey: string, ledger: LedgerData): Promise<void> {
   const ExcelJS = (await import('exceljs')).default;
   const now = Date.now();
-  const summary = summarizeMonth(ledger, monthKey, now);
+  const summary = summarizePayroll(ledger, payrollKey, now);
+  const range = payrollCycleRange(payrollKey);
+  const labels = formatPayrollLabels(payrollKey);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'ساعاتي';
   workbook.created = new Date();
 
-  const sheet = workbook.addWorksheet('تقرير الشهر', { views: [{ rightToLeft: true }] });
+  const sheet = workbook.addWorksheet('تقرير الفترة', { views: [{ rightToLeft: true }] });
   sheet.columns = [{ width: 24 }, { width: 18 }, { width: 18 }, { width: 16 }, { width: 18 }];
 
-  const monthLabel = formatMonthLabel(monthKey);
+  // Title: payroll cycle name
   sheet.mergeCells(1, 1, 1, COLUMN_COUNT);
   const title = sheet.getCell(1, 1);
-  title.value = `ساعاتي - تقرير ${monthLabel}`;
+  title.value = `ساعاتي - تقرير ${labels.title}`;
   title.font = { bold: true, size: 16, color: { argb: 'FF1F2A24' } };
   title.alignment = { horizontal: 'center', vertical: 'middle' };
   sheet.getRow(1).height = 32;
 
-  let row = 3;
-  row = addSectionTitle(sheet, row, 'ملخص الشهر');
+  // Payroll period info
+  sheet.mergeCells(2, 1, 2, COLUMN_COUNT);
+  const periodInfo = sheet.getCell(2, 1);
+  periodInfo.value = `${labels.subtitle} | ${labels.payday}`;
+  periodInfo.font = { size: 11, color: { argb: 'FF66716A' } };
+  periodInfo.alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.getRow(2).height = 24;
+
+  let row = 4;
+  row = addSectionTitle(sheet, row, 'ملخص الفترة');
   const difference = summary.earningsPiastres - summary.targetPiastres;
+  const absenceDays = Math.max(0, ledger.settings.plannedWorkdays - summary.workedDayCount - summary.leaveUsed);
+  const totalWorkedMinutes = Math.round(summary.workedMs / 60_000);
   const summaryRows: [string, ExcelJS.CellValue, string?][] = [
+    ['فترة القبض', labels.title],
+    ['تاريخ البداية', formatDayLabel(range.startDateKey)],
+    ['تاريخ النهاية', formatDayLabel(range.endDateKey)],
+    ['موعد القبض', formatDayLabel(range.paydayDateKey)],
+    ['إجمالي دقائق الشغل (دقيقة)', totalWorkedMinutes],
+    ['إجمالي ساعات الشغل (ساعة)', summary.workedMs / MS_PER_HOUR, HOURS_FORMAT],
+    ['إجمالي الأجر الفعلي (جنيه)', summary.earningsPiastres / 100, MONEY_FORMAT],
     ['الهدف الشهري (جنيه)', summary.targetPiastres / 100, MONEY_FORMAT],
-    ['إجمالي الأجر (جنيه)', summary.earningsPiastres / 100, MONEY_FORMAT],
     ['الفرق عن الهدف (جنيه)', difference / 100, MONEY_FORMAT],
-    ['ساعات الشغل (ساعة)', summary.workedMs / MS_PER_HOUR, HOURS_FORMAT],
-    ['أيام الشغل', summary.workedDayCount],
-    ['الإجازات المستخدمة', summary.leaveUsed],
-    ['الإجازات المتبقية', summary.leaveRemaining],
+    ['أيام الشغل الفعلية', summary.workedDayCount],
+    ['أيام الإجازات المستخدمة', summary.leaveUsed],
+    ['أيام الإجازات المتبقية', summary.leaveRemaining],
+    ['أيام الغياب', absenceDays],
   ];
   for (const [label, value, format] of summaryRows) {
     sheet.getCell(row, 1).value = label;
@@ -69,7 +87,7 @@ export async function exportMonthReport(monthKey: string, ledger: LedgerData): P
     row++;
   }
   if (chronologicalDays.length === 0) {
-    sheet.getCell(row, 1).value = 'مفيش أيام شغل متسجلة في الشهر ده.';
+    sheet.getCell(row, 1).value = 'مفيش أيام شغل متسجلة في الفترة دي.';
     row++;
   } else {
     row = addTotalRow(sheet, row, {
@@ -110,12 +128,11 @@ export async function exportMonthReport(monthKey: string, ledger: LedgerData): P
   row++;
 
   row = addSectionTitle(sheet, row, 'الإجازات');
-  const leaveDates = ledger.leaves
+  const leaveDates = payrollLeaves(ledger.leaves, payrollKey)
     .map((leave) => leave.date)
-    .filter((date) => date.startsWith(monthKey))
     .sort();
   if (leaveDates.length === 0) {
-    sheet.getCell(row, 1).value = 'مفيش إجازات متسجلة في الشهر ده.';
+    sheet.getCell(row, 1).value = 'مفيش إجازات متسجلة في الفترة دي.';
   }
   for (const date of leaveDates) {
     sheet.getCell(row, 1).value = formatDayLabel(date);
@@ -129,7 +146,7 @@ export async function exportMonthReport(monthKey: string, ledger: LedgerData): P
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `saaty-${monthKey}.xlsx`;
+  link.download = `saaty-payroll-${payrollKey}.xlsx`;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -201,3 +218,5 @@ function addTotalRow(sheet: ExcelJS.Worksheet, row: number, options: TotalRowOpt
   }
   return row + 1;
 }
+
+export const exportMonthReport = exportPayrollReport;

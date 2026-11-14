@@ -6,16 +6,30 @@ interface MonthEarningsCardProps {
   earningsPiastres: number;
   targetPiastres: number;
   percent: number;
+  periodSubtitle?: string;
+  payday?: string;
 }
 
-export function MonthEarningsCard({ monthLabel, earningsPiastres, targetPiastres, percent }: MonthEarningsCardProps) {
+export function MonthEarningsCard({
+  monthLabel,
+  earningsPiastres,
+  targetPiastres,
+  percent,
+  periodSubtitle,
+  payday,
+}: MonthEarningsCardProps) {
   const difference = earningsPiastres - targetPiastres;
 
   return (
     <Card className="p-6">
-      <div className="flex items-center justify-between text-sm text-ink-muted">
-        <span>أجرك في {monthLabel}</span>
-        <span className="tabular-nums">{formatPercent(percent)}</span>
+      <div className="flex items-start justify-between gap-2 text-sm text-ink-muted">
+        <div>
+          <span className="font-medium text-ink">أجرك في {monthLabel}</span>
+          {periodSubtitle && (
+            <p className="mt-1 text-xs text-ink-muted">{periodSubtitle}</p>
+          )}
+        </div>
+        <span className="tabular-nums font-medium">{formatPercent(percent)}</span>
       </div>
       <p className="mt-3 text-[40px] font-semibold leading-none tracking-tight text-ink tabular-nums">
         {formatEgp(earningsPiastres)}

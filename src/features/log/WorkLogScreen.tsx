@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { CalendarPlus, Pencil } from 'lucide-react';
 import { Button, Card } from '@/components/ui';
-import { MonthSwitcher } from '@/components/MonthSwitcher';
+import { PayrollSwitcher } from '@/components/PayrollSwitcher';
 import { useLedger } from '@/hooks/useLedger';
 import { useNow } from '@/hooks/useNow';
-import { summarizeMonth, type DayEntry } from '@/lib/calculations';
+import { summarizePayroll, payrollLeaves as getPayrollLeaves, type DayEntry } from '@/lib/calculations';
 import type { WorkSession } from '@/lib/db';
 import { formatDuration, formatEgp } from '@/lib/format';
-import { cairoMonthKey, formatClock, formatDayLabel } from '@/lib/time';
+import { formatClock, formatDayLabel, payrollKeyForTimestamp } from '@/lib/time';
 import { EditSessionSheet } from '@/features/log/EditSessionSheet';
 import { LeaveSheet } from '@/features/log/LeaveSheet';
 import { ManualSessionSheet } from '@/features/log/ManualSessionSheet';
@@ -23,16 +23,16 @@ interface LogItem {
 export function WorkLogScreen() {
   const ledger = useLedger();
   const now = useNow();
-  const currentMonth = cairoMonthKey(now);
-  const [monthKey, setMonthKey] = useState(currentMonth);
+  const currentPayroll = payrollKeyForTimestamp(now);
+  const [payrollKey, setPayrollKey] = useState(currentPayroll);
   const [selected, setSelected] = useState<WorkSession | null>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
 
   if (!ledger) return null;
 
-  const summary = summarizeMonth(ledger, monthKey, now);
-  const monthLeaves = ledger.leaves.filter((leave) => leave.date.startsWith(monthKey));
+  const summary = summarizePayroll(ledger, payrollKey, now);
+  const monthLeaves = getPayrollLeaves(ledger.leaves, payrollKey);
 
   const items: LogItem[] = [
     ...summary.days.map((day) => ({
@@ -60,7 +60,7 @@ export function WorkLogScreen() {
       </header>
 
       <div className="mt-5">
-        <MonthSwitcher monthKey={monthKey} currentMonthKey={currentMonth} onChange={setMonthKey} />
+        <PayrollSwitcher payrollKey={payrollKey} currentPayrollKey={currentPayroll} onChange={setPayrollKey} />
       </div>
 
       <Button variant="secondary" block className="mt-4" onClick={() => setManualOpen(true)}>
@@ -70,7 +70,7 @@ export function WorkLogScreen() {
 
       <Card className="mt-4 grid grid-cols-3 gap-2 px-4 py-4 text-center">
         <div>
-          <p className="text-xs text-ink-muted">ساعات الشهر</p>
+          <p className="text-xs text-ink-muted">ساعات الفترة</p>
           <p className="mt-1 text-sm font-semibold text-ink">{formatDuration(summary.workedMs)}</p>
         </div>
         <div>
@@ -85,7 +85,7 @@ export function WorkLogScreen() {
 
       {items.length === 0 ? (
         <p className="mt-10 text-center text-sm leading-relaxed text-ink-muted">
-          مفيش أيام شغل مسجلة الشهر ده لسه.
+          مفيش أيام شغل مسجلة في الفترة دي لسه.
         </p>
       ) : (
         <ul className="mt-5 space-y-3">
@@ -118,7 +118,12 @@ export function WorkLogScreen() {
       )}
       {manualOpen && <ManualSessionSheet onClose={() => setManualOpen(false)} />}
       {leaveOpen && (
-        <LeaveSheet leaves={ledger.leaves} allowance={ledger.settings.leaveAllowance} onClose={() => setLeaveOpen(false)} />
+        <LeaveSheet
+          leaves={ledger.leaves}
+          allowance={ledger.settings.leaveAllowance}
+          payrollKey={payrollKey}
+          onClose={() => setLeaveOpen(false)}
+        />
       )}
     </div>
   );

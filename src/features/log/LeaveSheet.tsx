@@ -6,26 +6,27 @@ import { useToast } from '@/components/Toast';
 import type { LeaveRecord } from '@/lib/db';
 import { addLeave, deleteLeave } from '@/lib/repository';
 import { getErrorMessage } from '@/lib/errors';
-import { cairoDateKey, cairoMonthKey, formatDayLabel } from '@/lib/time';
+import { cairoDateKey, formatDayLabel, isDateInPayrollCycle, payrollKeyForTimestamp } from '@/lib/time';
 
 interface LeaveSheetProps {
   leaves: LeaveRecord[];
   allowance: number;
+  payrollKey?: string;
   onClose: () => void;
 }
 
-export function LeaveSheet({ leaves, allowance, onClose }: LeaveSheetProps) {
+export function LeaveSheet({ leaves, allowance, payrollKey: targetPayrollKey, onClose }: LeaveSheetProps) {
   const toast = useToast();
   const now = Date.now();
-  const currentMonth = cairoMonthKey(now);
+  const activePayrollKey = targetPayrollKey ?? payrollKeyForTimestamp(now);
   const [date, setDate] = useState(() => cairoDateKey(now));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const monthLeaves = leaves
-    .filter((leave) => leave.date.startsWith(currentMonth))
+  const payrollLeaves = leaves
+    .filter((leave) => isDateInPayrollCycle(leave.date, activePayrollKey))
     .sort((a, b) => a.date.localeCompare(b.date));
-  const remaining = Math.max(0, allowance - monthLeaves.length);
+  const remaining = Math.max(0, allowance - payrollLeaves.length);
 
   async function handleAdd() {
     if (!date) {
@@ -56,7 +57,7 @@ export function LeaveSheet({ leaves, allowance, onClose }: LeaveSheetProps) {
   return (
     <Sheet title="تسجيل إجازة" onClose={onClose}>
       <p className="text-sm text-ink-muted">
-        متبقي لك {remaining} من {allowance} إجازات في الشهر ده.
+        متبقي لك {remaining} من {allowance} إجازات في الفترة دي.
       </p>
       <div className="mt-4 flex items-end gap-3">
         <div className="flex-1">
@@ -72,12 +73,12 @@ export function LeaveSheet({ leaves, allowance, onClose }: LeaveSheetProps) {
         <FormError message={error} />
       </div>
 
-      <h3 className="mt-6 text-sm font-medium text-ink-soft">إجازات الشهر</h3>
-      {monthLeaves.length === 0 ? (
-        <p className="mt-3 text-sm text-ink-muted">مفيش إجازات متسجلة الشهر ده.</p>
+      <h3 className="mt-6 text-sm font-medium text-ink-soft">إجازات الفترة</h3>
+      {payrollLeaves.length === 0 ? (
+        <p className="mt-3 text-sm text-ink-muted">مفيش إجازات متسجلة في الفترة دي.</p>
       ) : (
         <ul className="mt-3 divide-y divide-line-soft">
-          {monthLeaves.map((leave) => (
+          {payrollLeaves.map((leave) => (
             <li key={leave.id} className="flex items-center justify-between py-3">
               <span className="text-sm text-ink">{formatDayLabel(leave.date)}</span>
               <IconButton label="حذف الإجازة" onClick={() => handleDelete(leave.id as number)}>

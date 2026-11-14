@@ -4,14 +4,14 @@ import { Button, IconButton } from '@/components/ui';
 import { useToast } from '@/components/Toast';
 import { useLedger } from '@/hooks/useLedger';
 import { useNow } from '@/hooks/useNow';
-import { cairoDateKey, cairoMonthKey, formatDayLabel, formatMonthLabel, getGreeting } from '@/lib/time';
+import { cairoDateKey, formatDayLabel, formatPayrollLabels, getGreeting, payrollKeyForTimestamp } from '@/lib/time';
 import { endSession, startSession } from '@/lib/repository';
 import {
   findActiveSession,
   findStaleSession,
   sessionEarningsPiastres,
   summarizeDay,
-  summarizeMonth,
+  summarizePayroll,
 } from '@/lib/calculations';
 import { getErrorMessage } from '@/lib/errors';
 import { MonthEarningsCard } from '@/features/home/MonthEarningsCard';
@@ -34,7 +34,7 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
   const [editingActive, setEditingActive] = useState(false);
 
   const todayKey = cairoDateKey(now);
-  const monthKey = cairoMonthKey(now);
+  const payrollKey = payrollKeyForTimestamp(now);
 
   if (!ledger) {
     return (
@@ -67,8 +67,9 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
   const active = findActiveSession(ledger.sessions);
   const stale = findStaleSession(ledger.sessions, todayKey);
   const today = summarizeDay(ledger, todayKey, now);
-  const month = summarizeMonth(ledger, monthKey, now);
+  const month = summarizePayroll(ledger, payrollKey, now);
   const monthPercent = month.targetPiastres > 0 ? (month.earningsPiastres / month.targetPiastres) * 100 : 0;
+  const payrollLabels = formatPayrollLabels(payrollKey);
 
   async function handleStart() {
     setBusy(true);
@@ -121,7 +122,9 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
 
       <div className="mt-6 space-y-4">
         <MonthEarningsCard
-          monthLabel={formatMonthLabel(monthKey)}
+          monthLabel={payrollLabels.title}
+          periodSubtitle={payrollLabels.subtitle}
+          payday={payrollLabels.payday}
           earningsPiastres={month.earningsPiastres}
           targetPiastres={month.targetPiastres}
           percent={monthPercent}
