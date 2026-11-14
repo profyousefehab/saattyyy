@@ -44,7 +44,7 @@ interface AttendanceImportSheetProps {
   onClose: () => void;
 }
 
-const ACCEPTED_TYPES = '.xlsx,.xls,.png,.jpg,.jpeg,.pdf';
+const ACCEPTED_TYPES = '.xlsx,.xls,.csv,.png,.jpg,.jpeg,.pdf';
 
 function effectiveDate(row: PreviewRow): string {
   return row.editedDate ?? row.date;
@@ -368,7 +368,7 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
               <Upload size={28} strokeWidth={1.75} />
             </span>
             <span className="text-sm font-semibold text-ink">اضغطي هنا لاختيار الملف أو اسحبيه</span>
-            <span className="text-xs text-ink-muted">الملفات المدعومة: Excel (.xlsx, .xls)، صور (.png, .jpg)، PDF</span>
+            <span className="text-xs text-ink-muted">الملفات المدعومة: Excel (.xlsx, .xls)، CSV (.csv)، صور (.png, .jpg)، PDF</span>
           </div>
 
           <input

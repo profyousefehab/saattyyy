@@ -362,4 +362,70 @@ assert(parsedResult.rows[0].checkOut === '17:00', 'Row 0 check-out matched 17:00
 assert(parsedResult.rows[0].confidence === 'high', 'Row 0 confidence is high');
 assert(parsedResult.rows[1].date === '2026-11-02', 'Row 1 date matched 2026-11-02');
 
-console.log('\n=== ALL 10 REQUIREMENTS (A - J) + LIVE DB & EXCEL TESTS PASSED SUCCESSFULLY! ===\n');
+// 6. Test User's Exact Pharmacy Attendance Report Format (CSV & Excel)
+import { parseCsvFile } from '../src/lib/attendance-parser';
+
+const userPharmacyCsvText = `صيدلية,,الحضور والإنصراف فى الفترة من,,,,,
+مخزن احمد عباس,,من 2026/10/26 00:00:00 إلى 2026/11/02 23:34:54,,,,,
+,,,,,,,
+الكود,87,الإسم,مريم حسام الدين,البطاقة,,الوظيفة,مساعد
+,,,,,,,
+الحضور,,الإنصراف,,ساعات العمل,,تأخير/زيادة,
+26/10/2026 03:26م,,26/10/2026 09:59م,,06:33:00,,06:33:00,
+27/10/2026 03:45م,,27/10/2026 10:30م,,06:45:00,,06:45:00,
+28/10/2026 02:55م,,28/10/2026 09:43م,,06:48:00,,06:48:00,
+29/10/2026 03:00م,,29/10/2026 10:54م,,07:54:00,,07:54:00,
+31/10/2026 03:51م,,31/10/2026 10:07م,,06:16:00,,06:16:00,
+01/11/2026 03:42م,,01/11/2026 10:00م,,06:18:00,,06:18:00,
+02/11/2026 02:53م,,02/11/2026 10:06م,,07:13:00,,07:13:00,
+,,إجمالى ساعات العمل,,23:47:00,,,`;
+
+const fakeCsvFile = {
+  name: 'pharmacy_report.csv',
+  type: 'text/csv',
+  text: async () => userPharmacyCsvText,
+} as unknown as File;
+
+const pharmacyResult = await parseCsvFile(fakeCsvFile);
+assert(pharmacyResult.employeeName === 'مريم حسام الدين', `Extracted employee name: ${pharmacyResult.employeeName}`);
+assert(pharmacyResult.employeeCode === '87', `Extracted employee code: ${pharmacyResult.employeeCode}`);
+assert(pharmacyResult.rows.length === 7, `Extracted 7 days from user report (got ${pharmacyResult.rows.length})`);
+
+// Validate day 1
+assert(pharmacyResult.rows[0].date === '2026-10-26', 'Day 1 date is 2026-10-26');
+assert(pharmacyResult.rows[0].checkIn === '15:26', 'Day 1 check-in is 15:26');
+assert(pharmacyResult.rows[0].checkOut === '21:59', 'Day 1 check-out is 21:59');
+assert(pharmacyResult.rows[0].workedDuration === '06:33:00', 'Day 1 duration is 06:33:00');
+assert(pharmacyResult.rows[0].confidence === 'high', 'Day 1 confidence is high');
+
+// Validate day 6 (month transition into November)
+assert(pharmacyResult.rows[5].date === '2026-11-01', 'Day 6 date is 2026-11-01');
+assert(pharmacyResult.rows[5].checkIn === '15:42', 'Day 6 check-in is 15:42');
+assert(pharmacyResult.rows[5].checkOut === '22:00', 'Day 6 check-out is 22:00');
+
+// Validate day 7
+assert(pharmacyResult.rows[6].date === '2026-11-02', 'Day 7 date is 2026-11-02');
+assert(pharmacyResult.rows[6].checkIn === '14:53', 'Day 7 check-in is 14:53');
+assert(pharmacyResult.rows[6].checkOut === '22:06', 'Day 7 check-out is 22:06');
+
+// Test the same report structure in an Excel sheet
+const pharmacyWorkbook = new ExcelJS.Workbook();
+const pharmacySheet = pharmacyWorkbook.addWorksheet('Sheet1');
+const csvLines = userPharmacyCsvText.split('\n');
+for (const line of csvLines) {
+  pharmacySheet.addRow(line.split(','));
+}
+const pharmacyXlsxBuffer = await pharmacyWorkbook.xlsx.writeBuffer();
+const fakeXlsxFile = {
+  name: 'pharmacy_report.xlsx',
+  type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  arrayBuffer: async () => pharmacyXlsxBuffer,
+} as unknown as File;
+
+const excelPharmacyResult = await parseExcelFile(fakeXlsxFile);
+assert(excelPharmacyResult.rows.length === 7, `Excel parsed 7 days from user report (got ${excelPharmacyResult.rows.length})`);
+assert(excelPharmacyResult.rows[0].date === '2026-10-26', 'Excel Day 1 date is 2026-10-26');
+assert(excelPharmacyResult.rows[0].checkIn === '15:26', 'Excel Day 1 check-in is 15:26');
+assert(excelPharmacyResult.rows[0].checkOut === '21:59', 'Excel Day 1 check-out is 21:59');
+
+console.log('\n=== ALL 10 REQUIREMENTS (A - J) + USER REPORT FORMAT VALIDATED SUCCESSFULLY! ===\n');
