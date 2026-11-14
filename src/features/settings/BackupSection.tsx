@@ -40,7 +40,7 @@ export function BackupSection() {
     try {
       await exportBackupFile();
       setLastBackup(Date.now());
-      toast('تم حفظ وتنزيل النسخة الاحتياطية بنجاح');
+      toast('نزلنا النسخة الاحتياطية وحفظناها تمام');
     } catch (error) {
       toast(getErrorMessage(error), 'error');
     } finally {
@@ -73,11 +73,11 @@ export function BackupSection() {
           summary: validation.summary,
         });
       } catch {
-        toast('الملف الذي اخترته غير صالح (تأكد أنه ملف JSON سليم)', 'error');
+        toast('الملف اللي اخترتيه مش مظبوط (اتأكدي إنه ملف JSON سليم)', 'error');
       }
     };
     reader.onerror = () => {
-      toast('حدث خطأ أثناء قراءة الملف، حاول مجدداً', 'error');
+      toast('حصلت مشكلة وإحنا بنقرا الملف، جربي تاني', 'error');
     };
     reader.readAsText(file);
   }
@@ -90,7 +90,7 @@ export function BackupSection() {
     try {
       await restoreBackup(pendingRestore.payload);
       setLastBackup(Date.now());
-      toast('تمت استعادة البيانات بنجاح بعد حفظ نسخة أمان تلقائية');
+      toast('رجعنا كل بياناتك بنجاح وحفظنا نسخة أمان احتياطي');
       setPendingRestore(null);
     } catch (error) {
       setRestoreError(getErrorMessage(error));
@@ -104,9 +104,9 @@ export function BackupSection() {
     const updated = await checkStorageStatus();
     setStorageStatus(updated);
     if (granted) {
-      toast('تم تفعيل التخزين الدائم بنجاح');
+      toast('شغلنا التخزين الدائم تمام');
     } else {
-      toast('لم يمنح المتصفح إذناً بالتخزين الدائم (البيانات تظل محفوظة محلياً)', 'error');
+      toast('المتصفح موافقش على التخزين الدائم (بس بياناتك لسه محفوظة على جهازك عادي)', 'error');
     }
   }
 
@@ -128,14 +128,14 @@ export function BackupSection() {
           </span>
           {isOldBackup && (
             <p className="mt-1 font-medium text-warning-700">
-              مرّ أكثر من أسبوعين على آخر نسخة، يُنصح بتصدير نسخة جديدة الآن.
+              فات أكتر من أسبوعين على آخر نسخة، خدي نسخة احتياطية جديدة أحسن.
             </p>
           )}
         </div>
       ) : (
         <div className="flex items-start gap-2.5 rounded-xl border border-warning-100 bg-warning-50 p-3 text-xs leading-relaxed text-warning-700">
           <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-          <span>لم تقم بإنشاء نسخة احتياطية بعد. يُنصح بحفظ نسخة دورية لحماية ساعات عملك من الفقدان.</span>
+          <span>لسه معملتيش نسخة احتياطية خالص! خدي نسخة عشان تحمي ساعات شغلك ومتضيعش منك.</span>
         </div>
       )}
 
@@ -198,11 +198,11 @@ export function BackupSection() {
 
       {/* Realistic Safari Warning */}
       <div className="rounded-xl border border-line-soft bg-canvas-deep p-3.5 text-xs leading-relaxed text-ink-muted">
-        <p className="font-semibold text-ink">تنبيه هام حول حفظ البيانات:</p>
+        <p className="font-semibold text-ink">تنبيه مهم بخصوص حفظ البيانات:</p>
         <p className="mt-1">
-          بياناتك محفوظة محلياً داخل هذا الجهاز في قاعدة بيانات IndexedDB بالكامل بدون خوادم خارجية. ولكن إذا قمت بمسح
-          بيانات الموقع في متصفح Safari أو قمت بإزالة التطبيق، فقد يحذف المتصفح هذه البيانات. احرص دائماً على تنزيل
-          نسخة احتياطية وحفظها في مكان آمن مثل iCloud Drive أو بريدك الإلكتروني.
+          بياناتك محفوظة كلها على جهازك ده من غير أي سيرفرات برانية. بس لو مسحتي
+          بيانات المتصفح في Safari أو شيلتي التطبيق، ممكن البيانات دي تروح. خليكي دايماً حريصة تنزلي
+          نسخة احتياطية وتشيليها في مكان أمان زي iCloud Drive أو على إيميلك.
         </p>
       </div>
 
@@ -213,8 +213,8 @@ export function BackupSection() {
           <span>تثبيت التطبيق على آيفون:</span>
         </div>
         <p className="mt-1">
-          افتح الموقع في Safari، اضغط زر المشاركة (Share)، ثم اختر «إضافة إلى الصفحة الرئيسية» (Add to Home Screen)
-          ليعمل كتطبيق مستقل وسريع بدون شريط المتصفح.
+          افتحي الموقع في Safari، ودوسي على زرار المشاركة (Share)، واختاري «إضافة إلى الصفحة الرئيسية» (Add to Home Screen)
+          عشان يشتغل معاكي كتطبيق سريع وسهل من غير شريط المتصفح.
         </p>
       </div>
 

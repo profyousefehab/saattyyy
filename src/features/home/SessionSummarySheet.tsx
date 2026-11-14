@@ -41,7 +41,7 @@ export function SessionSummarySheet({ summary, onClose }: SessionSummarySheetPro
         </p>
       </div>
       <Button block className="mt-6" onClick={onClose}>
-        تمام
+        تمام، تسلم إيدك
       </Button>
     </Sheet>
   );

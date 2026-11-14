@@ -71,7 +71,7 @@ export function ReportsScreen() {
 
       {hasOpenSession && (
         <p className="mt-4 rounded-2xl bg-warning-50 px-4 py-3 text-sm leading-relaxed text-warning-700">
-          فيه يوم شغل لسه مفتوح في الفترة دي. هيتضاف للتقرير بعد ما تنهيه.
+          فيه يوم شغل لسه مفتوح في الفترة دي. هيتضاف للتقرير بعد ما تقفليه.
         </p>
       )}
 

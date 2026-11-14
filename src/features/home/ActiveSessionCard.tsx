@@ -18,7 +18,7 @@ export function ActiveSessionCard({ active, rates, now, onEdit }: ActiveSessionC
   return (
     <Card>
       <div className="flex items-center justify-between">
-        <span className="text-sm text-ink-muted">{isOpen ? 'شغال دلوقتي' : 'مش شغال دلوقتي'}</span>
+        <span className="text-sm text-ink-muted">{isOpen ? 'شغالة دلوقتي' : 'مش شغالة دلوقتي'}</span>
         <span
           className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium ${
             isOpen ? 'bg-primary-50 text-primary-700' : 'bg-canvas-deep text-ink-muted'
@@ -43,7 +43,7 @@ export function ActiveSessionCard({ active, rates, now, onEdit }: ActiveSessionC
                     type="button"
                     onClick={onEdit}
                     className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-medium text-primary-700 hover:bg-primary-50 transition"
-                    aria-label="تعديل وقت الوصول"
+                    aria-label="تعديل وقت وصولك"
                   >
                     <Pencil size={13} strokeWidth={2} />
                     <span>تعديل</span>
@@ -62,7 +62,7 @@ export function ActiveSessionCard({ active, rates, now, onEdit }: ActiveSessionC
         </>
       ) : (
         <p className="mt-4 text-sm leading-relaxed text-ink-soft">
-          لما توصل الشغل اضغط بدء اليوم، والعداد هيفضل شغال حتى لو قفلت التطبيق.
+          لما توصلي الشغل دوسي على بدء اليوم، والعداد هيفضل شغال حتى لو قفلتي التطبيق.
         </p>
       )}
     </Card>

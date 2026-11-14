@@ -44,9 +44,9 @@ export function EditSessionSheet({ session, rates = [], onClose }: EditSessionSh
 
   let activePreviewText = '';
   if (!startDate || !startTime) {
-    activePreviewText = 'اكتب تاريخ ووقت الوصول';
+    activePreviewText = 'اكتبي تاريخ ووقت وصولك';
   } else if (isActiveFuture) {
-    activePreviewText = 'وقت الوصول مينفعش يكون في المستقبل';
+    activePreviewText = 'وقت وصولك مينفعش يكون في المستقبل';
   } else if (activeStart !== null) {
     const elapsed = Math.max(0, now - activeStart);
     const earnings = rates.length > 0 ? sessionEarningsPiastres({ startedAt: activeStart, endedAt: null }, rates, now) : null;
@@ -71,11 +71,11 @@ export function EditSessionSheet({ session, rates = [], onClose }: EditSessionSh
 
   let completedPreviewText = '';
   if (!startDate || !startTime || !endDate || !endTime) {
-    completedPreviewText = 'اكتب التاريخ والوقت كاملين';
+    completedPreviewText = 'اكتبي التاريخ والوقت كاملين';
   } else if (!isOrderValid) {
-    completedPreviewText = 'وقت المغادرة لازم يكون بعد وقت الوصول';
+    completedPreviewText = 'وقت ما مشيتي لازم يكون بعد وقت وصولك';
   } else if (isCompletedFuture) {
-    completedPreviewText = 'وقت المغادرة مينفعش يكون في المستقبل';
+    completedPreviewText = 'وقت ما مشيتي مينفعش يكون لسه مجاش';
   } else if (completedTimes !== null) {
     const duration = completedTimes.endedAt - completedTimes.startedAt;
     const earnings = rates.length > 0
@@ -92,26 +92,26 @@ export function EditSessionSheet({ session, rates = [], onClose }: EditSessionSh
     try {
       if (isOpen) {
         if (!activeStart) {
-          setError('اكتب تاريخ ووقت الوصول');
+          setError('اكتبي تاريخ ووقت وصولك');
           return;
         }
         if (isActiveFuture) {
-          setError('وقت الوصول مينفعش يكون في المستقبل');
+          setError('وقت وصولك مينفعش يكون في المستقبل');
           return;
         }
         await updateActiveSession(session.id as number, activeStart);
         toast('اتحفظ وقت بدء اليوم');
       } else {
         if (!completedTimes) {
-          setError('اكتب التاريخ والوقت كاملين');
+          setError('اكتبي التاريخ والوقت كاملين');
           return;
         }
         if (!isOrderValid) {
-          setError('وقت المغادرة لازم يكون بعد وقت الوصول');
+          setError('وقت ما مشيتي لازم يكون بعد وقت وصولك');
           return;
         }
         if (isCompletedFuture) {
-          setError('وقت المغادرة مينفعش يكون في المستقبل');
+          setError('وقت ما مشيتي مينفعش يكون لسه مجاش');
           return;
         }
         await updateSession(session.id as number, completedTimes.startedAt, completedTimes.endedAt);
@@ -144,7 +144,7 @@ export function EditSessionSheet({ session, rates = [], onClose }: EditSessionSh
         {isOpen ? (
           <>
             <p className="text-sm leading-relaxed text-ink-muted">
-              يوم الشغل لسه شغال ومفتوح. لو نسيت تبدأ العداد في ميعادك، تقدر تظبط وقت الوصول هنا والعداد هيفضل مكمل عادي بدون توقف.
+              يوم الشغل لسه شغال ومفتوح. لو نسيتي تبدأي العداد في ميعادك، تقدري تظبطي وقت وصولك هنا والعداد هيفضل مكمل عادي من غير توقف.
             </p>
             <div className="grid grid-cols-2 gap-3">
               <Field label="تاريخ الوصول">
@@ -175,6 +175,11 @@ export function EditSessionSheet({ session, rates = [], onClose }: EditSessionSh
           </>
         ) : (
           <>
+            {session.source === 'import' && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                تم استيراد هذا اليوم من كشف حضور وانصراف سابق
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <Field label="تاريخ الوصول">
                 <input

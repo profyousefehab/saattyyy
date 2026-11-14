@@ -21,7 +21,7 @@ export function StaleSessionCard({ session }: StaleSessionCardProps) {
   async function handleSave(event: FormEvent) {
     event.preventDefault();
     if (!endDate || !endTime) {
-      setError('اكتب تاريخ ووقت المغادرة الحقيقي');
+      setError('اكتبي تاريخ ووقت ما مشيتي بالظبط');
       return;
     }
     const { hour, minute } = parseTimeInput(endTime);
@@ -41,8 +41,8 @@ export function StaleSessionCard({ session }: StaleSessionCardProps) {
     <Card className="border border-warning-100 bg-warning-50">
       <h2 className="text-base font-semibold text-warning-700">فيه يوم شغل مفتوح من يوم فات</h2>
       <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-        بدأ يوم {formatDayLabel(startKey)} الساعة {formatClock(session.startedAt)} ولسه متقفلش. اكتب وقت
-        المغادرة الحقيقي عشان نحسب أجرك صح.
+        بدأ يوم {formatDayLabel(startKey)} الساعة {formatClock(session.startedAt)} ولسه متقفلش. اكتبي وقت
+        ما مشيتي الحقيقي عشان نحسبلك أجرك صح.
       </p>
       <form onSubmit={handleSave} className="mt-4 space-y-4">
         <div className="grid grid-cols-2 gap-3">

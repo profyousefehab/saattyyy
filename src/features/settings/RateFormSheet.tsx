@@ -36,15 +36,15 @@ export function RateFormSheet({ rate, sessions, onClose }: RateFormSheetProps) {
     event.preventDefault();
     const piastresPerHour = Math.round(parseArabicNumber(rateValue) * 100);
     if (!Number.isFinite(piastresPerHour) || piastresPerHour <= 0) {
-      setError('اكتب سعر ساعة صحيح');
+      setError('اكتبي سعر ساعة مظبوط');
       return;
     }
     if (!Number.isFinite(effectiveFrom)) {
-      setError('اختار تاريخ بداية السعر');
+      setError('اختاري تاريخ بداية السعر');
       return;
     }
     if (needsConfirmation && !confirmed) {
-      setError('فعّل خانة التأكيد الأول عشان نعرف إنك عارف إن الأجور القديمة ممكن تتغير');
+      setError('علمي على خانة التأكيد الأول عشان نتأكد إنك عارفة إن الأجور القديمة ممكن تتغير');
       return;
     }
     setSaving(true);
@@ -110,8 +110,8 @@ export function RateFormSheet({ rate, sessions, onClose }: RateFormSheetProps) {
             />
             <span>
               {isEditing
-                ? 'فاهم إن تعديل سعر قديم ممكن يغير أجور أيام شغل سابقة وتقارير الشهور اللي فاتت.'
-                : 'فاهم إن السعر ده بيبدأ من تاريخ فات، وممكن يغير أجور أيام شغل سابقة.'}
+                ? 'فاهمة وعارفة إن تعديل سعر قديم ممكن يغير أجور أيام شغل فاتت وتقارير الفترات اللي فاتت.'
+                : 'فاهمة وعارفة إن السعر ده بيبدأ من تاريخ فات، وممكن يغير أجور أيام شغل فاتت.'}
             </span>
           </label>
         )}

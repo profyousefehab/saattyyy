@@ -236,6 +236,7 @@ export async function restoreBackup(
     const sessions = payload.data.sessions.map((s) => ({
       startedAt: s.startedAt,
       endedAt: s.endedAt,
+      source: s.source ?? 'manual',
     }));
     if (sessions.length > 0) {
       await db.sessions.bulkAdd(sessions);

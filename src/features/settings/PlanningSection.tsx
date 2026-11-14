@@ -41,7 +41,7 @@ export function PlanningSection({ settings, rates }: PlanningSectionProps) {
   async function handleSave(event: FormEvent) {
     event.preventDefault();
     if (!isValid) {
-      setError('تأكد إن الأرقام صح: الساعات من ١ لـ ١٦ (بنص ساعة)، وأيام الشغل من ١ لـ ٣١، والإجازات من ٠ لـ ٣١');
+      setError('اتأكدي إن الأرقام مظبوطة: الساعات من ١ لـ ١٦ (بنص ساعة)، وأيام الشغل من ١ لـ ٣١، والإجازات من ٠ لـ ٣١');
       return;
     }
     setSaving(true);
@@ -62,9 +62,9 @@ export function PlanningSection({ settings, rates }: PlanningSectionProps) {
 
   return (
     <Card>
-      <h2 className="text-base font-semibold text-ink">أهداف الشهر</h2>
+      <h2 className="text-base font-semibold text-ink">أهداف الفترة</h2>
       <form onSubmit={handleSave} className="mt-4 space-y-4">
-        <Field label="ساعات الشغل المطلوبة في اليوم" hint="الهدف اليومي، وبيتحسب منه الهدف الشهري">
+        <Field label="ساعات الشغل المطلوبة في اليوم" hint="هدفك اليومي، وبنحسب منه هدف الفترة">
           <input
             type="text"
             inputMode="decimal"

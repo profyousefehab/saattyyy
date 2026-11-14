@@ -32,7 +32,7 @@ export function TodayStats({ today }: { today: DaySummary }) {
         <p className="mt-2 text-xs text-ink-muted">
           {today.remainingMs > 0
             ? `باقي ${formatDuration(today.remainingMs)} على الهدف`
-            : 'خلصت الهدف بتاع النهارده'}
+            : 'خلصتي هدف النهارده، عاش!'}
         </p>
       </div>
     </Card>
@@ -42,7 +42,7 @@ export function TodayStats({ today }: { today: DaySummary }) {
 export function LeaveBalance({ remaining, allowance }: { remaining: number; allowance: number }) {
   return (
     <Card className="flex items-center justify-between py-4">
-      <span className="text-sm text-ink-soft">الإجازات المتبقية هذه الفترة</span>
+      <span className="text-sm text-ink-soft">الإجازات اللي فاضلالك في الفترة دي</span>
       <span className="text-base font-semibold text-ink tabular-nums">
         {remaining} من {allowance}
       </span>

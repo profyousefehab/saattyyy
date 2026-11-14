@@ -20,6 +20,13 @@ import { StaleSessionCard } from '@/features/home/StaleSessionCard';
 import { TodayStats, LeaveBalance } from '@/features/home/TodayStats';
 import { SessionSummarySheet, type SessionSummary } from '@/features/home/SessionSummarySheet';
 import { EditSessionSheet } from '@/features/log/EditSessionSheet';
+import { AttendanceImportCard } from '@/features/home/AttendanceImportCard';
+import { AttendanceImportSheet } from '@/features/import/AttendanceImportSheet';
+import {
+  useActiveEmployeeFeatures,
+  dismissImportCard,
+  getMissingAttendanceDays,
+} from '@/lib/employee-features';
 
 interface HomeScreenProps {
   onOpenSettings: () => void;
@@ -32,6 +39,9 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [editingActive, setEditingActive] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+
+  const { employee, isImportEnabled, isDismissed } = useActiveEmployeeFeatures();
 
   const todayKey = cairoDateKey(now);
   const payrollKey = payrollKeyForTimestamp(now);
@@ -71,11 +81,15 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
   const monthPercent = month.targetPiastres > 0 ? (month.earningsPiastres / month.targetPiastres) * 100 : 0;
   const payrollLabels = formatPayrollLabels(payrollKey);
 
+  // Check if there are potentially missing attendance records in this cycle
+  const missingDays = getMissingAttendanceDays(ledger, payrollKey, now);
+  const showImportCard = isImportEnabled && !isDismissed && missingDays.length > 0;
+
   async function handleStart() {
     setBusy(true);
     try {
       await startSession(Date.now());
-      toast('بدأنا يومك، شد حيلك');
+      toast('بدأنا يومك، شدي حيلك');
     } catch (error) {
       toast(getErrorMessage(error), 'error');
     } finally {
@@ -102,6 +116,15 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
     }
   }
 
+  async function handleDismissCard() {
+    try {
+      await dismissImportCard(employee.id);
+      toast('تم إخفاء البطاقة');
+    } catch (error) {
+      toast(getErrorMessage(error), 'error');
+    }
+  }
+
   return (
     <div className="px-5 pt-[calc(env(safe-area-inset-top)+20px)]">
       <header className="flex items-start justify-between gap-4">
@@ -121,6 +144,15 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
       </header>
 
       <div className="mt-6 space-y-4">
+        {/* Pending Attendance Import Card (shown only for eligible employee with missing records) */}
+        {showImportCard && (
+          <AttendanceImportCard
+            employeeName={employee.name}
+            onImport={() => setImportOpen(true)}
+            onDismiss={handleDismissCard}
+          />
+        )}
+
         <MonthEarningsCard
           monthLabel={payrollLabels.title}
           periodSubtitle={payrollLabels.subtitle}
@@ -158,6 +190,9 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
           rates={ledger.rates}
           onClose={() => setEditingActive(false)}
         />
+      )}
+      {importOpen && (
+        <AttendanceImportSheet onClose={() => setImportOpen(false)} />
       )}
     </div>
   );

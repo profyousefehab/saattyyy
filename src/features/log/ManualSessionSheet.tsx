@@ -35,12 +35,12 @@ export function ManualSessionSheet({ onClose }: ManualSessionSheetProps) {
   const isValidRange = times !== null && times.endedAt > times.startedAt;
   const preview = isValidRange
     ? `مدة الشغل: ${formatDuration(times.endedAt - times.startedAt)}`
-    : 'وقت المغادرة لازم يكون بعد وقت الوصول';
+    : 'وقت ما مشيتي لازم يكون بعد وقت وصولك';
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();
     if (!times) {
-      setError('اكتب التاريخ والوقت كاملين');
+      setError('اكتبي التاريخ والوقت كاملين');
       return;
     }
     setSaving(true);
@@ -57,10 +57,10 @@ export function ManualSessionSheet({ onClose }: ManualSessionSheetProps) {
   }
 
   return (
-    <Sheet title="تسجيل يوم شغل فات" onClose={onClose}>
+    <Sheet title="تسجيل يوم شغل فاتك" onClose={onClose}>
       <form onSubmit={handleSave} className="space-y-4">
         <p className="text-sm leading-relaxed text-ink-muted">
-          استخدم ده لو نسيت تبدأ أو تنهي اليوم. اكتب الوقت اللي فعلاً اشتغلته.
+          استخدمي ده لو نسيتي تبدأي أو تنهي اليوم. اكتبي الوقت اللي اشتغلتيه بجد.
         </p>
         <div className="grid grid-cols-2 gap-3">
           <Field label="تاريخ الوصول">

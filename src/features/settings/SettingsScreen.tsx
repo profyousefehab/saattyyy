@@ -4,6 +4,7 @@ import { useLedger } from '@/hooks/useLedger';
 import { PlanningSection } from '@/features/settings/PlanningSection';
 import { RateSection } from '@/features/settings/RateSection';
 import { BackupSection } from '@/features/settings/BackupSection';
+import { EmployeeSection } from '@/features/settings/EmployeeSection';
 
 interface SettingsScreenProps {
   onBack: () => void;
@@ -24,6 +25,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
       </header>
 
       <div className="mt-6 space-y-4 pb-10">
+        <EmployeeSection />
         <PlanningSection settings={ledger.settings} rates={ledger.rates} />
         <RateSection rates={ledger.rates} sessions={ledger.sessions} />
         <BackupSection />

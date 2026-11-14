@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarPlus, Pencil } from 'lucide-react';
+import { CalendarPlus, FileSpreadsheet, Pencil } from 'lucide-react';
 import { Button, Card } from '@/components/ui';
 import { PayrollSwitcher } from '@/components/PayrollSwitcher';
 import { useLedger } from '@/hooks/useLedger';
@@ -11,6 +11,8 @@ import { formatClock, formatDayLabel, payrollKeyForTimestamp } from '@/lib/time'
 import { EditSessionSheet } from '@/features/log/EditSessionSheet';
 import { LeaveSheet } from '@/features/log/LeaveSheet';
 import { ManualSessionSheet } from '@/features/log/ManualSessionSheet';
+import { AttendanceImportSheet } from '@/features/import/AttendanceImportSheet';
+import { useActiveEmployeeFeatures } from '@/lib/employee-features';
 
 interface LogItem {
   key: string;
@@ -28,6 +30,9 @@ export function WorkLogScreen() {
   const [selected, setSelected] = useState<WorkSession | null>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+
+  const { isImportEnabled } = useActiveEmployeeFeatures();
 
   if (!ledger) return null;
 
@@ -63,10 +68,18 @@ export function WorkLogScreen() {
         <PayrollSwitcher payrollKey={payrollKey} currentPayrollKey={currentPayroll} onChange={setPayrollKey} />
       </div>
 
-      <Button variant="secondary" block className="mt-4" onClick={() => setManualOpen(true)}>
-        <CalendarPlus size={18} />
-        تسجيل يوم شغل فات
-      </Button>
+      <div className="mt-4 flex gap-2">
+        <Button variant="secondary" block className="flex-1" onClick={() => setManualOpen(true)}>
+          <CalendarPlus size={18} />
+          تسجيل يوم شغل فاتك
+        </Button>
+        {isImportEnabled && (
+          <Button variant="secondary" className="px-4 text-sm shrink-0" onClick={() => setImportOpen(true)}>
+            <FileSpreadsheet size={18} />
+            استيراد كشف
+          </Button>
+        )}
+      </div>
 
       <Card className="mt-4 grid grid-cols-3 gap-2 px-4 py-4 text-center">
         <div>
@@ -125,13 +138,15 @@ export function WorkLogScreen() {
           onClose={() => setLeaveOpen(false)}
         />
       )}
+      {importOpen && <AttendanceImportSheet onClose={() => setImportOpen(false)} />}
     </div>
   );
 }
 
 function SessionRow({ dateKey, day, onSelect }: { dateKey: string; day: DayEntry; onSelect: () => void }) {
   const isOpen = day.session.endedAt === null;
-  const endLabel = isOpen ? 'مفتوح (قيد العمل)' : formatClock(day.session.endedAt as number);
+  const isImported = day.session.source === 'import';
+  const endLabel = isOpen ? 'مفتوح (لسه شغالة)' : formatClock(day.session.endedAt as number);
 
   return (
     <button
@@ -145,7 +160,12 @@ function SessionRow({ dateKey, day, onSelect }: { dateKey: string; day: DayEntry
           {isOpen && (
             <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-medium text-primary-700">
               <span className="size-1.5 rounded-full bg-primary-600 animate-pulse" />
-              قيد العمل
+              لسه شغالة
+            </span>
+          )}
+          {isImported && (
+            <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+              مستورد
             </span>
           )}
         </div>
@@ -156,10 +176,10 @@ function SessionRow({ dateKey, day, onSelect }: { dateKey: string; day: DayEntry
       <div className="shrink-0 flex items-center gap-2.5">
         <div className="text-end">
           <p className="text-sm font-medium text-primary-700 tabular-nums">
-            {isOpen ? 'قيد العمل' : `${formatEgp(day.earningsPiastres)} جنيه`}
+            {isOpen ? 'لسه شغالة' : `${formatEgp(day.earningsPiastres)} جنيه`}
           </p>
           <p className="mt-1 text-xs text-ink-muted">
-            {isOpen ? 'لم يُنتهِ بعد' : formatDuration(day.durationMs)}
+            {isOpen ? 'لسه مخلصتيش' : formatDuration(day.durationMs)}
           </p>
         </div>
         <Pencil size={15} className="text-ink-muted/50 shrink-0" aria-hidden="true" />

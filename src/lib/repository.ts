@@ -16,11 +16,11 @@ async function ensureDbOpen(): Promise<void> {
 
 function assertValidInterval(startedAt: number, endedAt: number) {
   if (endedAt <= startedAt) {
-    throw new AppError('وقت المغادرة لازم يكون بعد وقت الوصول');
+    throw new AppError('وقت ما مشيتي لازم يكون بعد وقت وصولك');
   }
   // Allow a tiny 1-second margin of clock drift between Date.now() calls
   if (endedAt > Date.now() + 1000) {
-    throw new AppError('وقت المغادرة مينفعش يكون في المستقبل');
+    throw new AppError('وقت ما مشيتي مينفعش يكون لسه مجاش');
   }
 }
 
@@ -34,7 +34,7 @@ async function assertNoOverlap(startedAt: number, endedAt: number, ignoreId?: nu
     )
     .first();
   if (overlap) {
-    throw new AppError('الوقت ده بيتقاطع مع يوم شغل تاني');
+    throw new AppError('الوقت ده داخل في وقت يوم شغل تاني مسجلاه');
   }
 }
 
@@ -60,7 +60,7 @@ export async function startSession(startedAt: number): Promise<number> {
   return db.transaction('rw', db.sessions, async () => {
     const open = await db.sessions.filter((session) => session.endedAt === null).first();
     if (open) {
-      throw new AppError('فيه يوم شغل مفتوح بالفعل');
+      throw new AppError('فيه يوم شغل مفتوح ولسه شغال');
     }
     const id = await db.sessions.add({ startedAt: safeStartedAt, endedAt: null });
     return id as number;
@@ -75,7 +75,7 @@ export async function endSession(id: number, endedAt: number): Promise<void> {
   await db.transaction('rw', db.sessions, async () => {
     const session = await db.sessions.get(id);
     if (!session || session.endedAt !== null) {
-      throw new AppError('اليوم ده مش مفتوح');
+      throw new AppError('اليوم ده مش مفتوح أصلاً');
     }
     assertValidInterval(session.startedAt, endedAt);
     await assertNoOverlap(session.startedAt, endedAt, id);
@@ -96,16 +96,16 @@ export async function updateSession(
     }
 
     if (!Number.isFinite(startedAt) || startedAt <= 0) {
-      throw new AppError('اكتب التاريخ والوقت كاملين');
+      throw new AppError('اكتبي التاريخ والوقت كاملين');
     }
 
     if (startedAt > Date.now() + 1000) {
-      throw new AppError('وقت الوصول مينفعش يكون في المستقبل');
+      throw new AppError('وقت وصولك مينفعش يكون في المستقبل');
     }
 
     const leave = await db.leaves.where('date').equals(cairoDateKey(startedAt)).first();
     if (leave) {
-      throw new AppError('اليوم ده متسجل إجازة، مينفعش تسجله شغل');
+      throw new AppError('اليوم ده متسجل إجازة، مينفعش تسجليه شغل');
     }
 
     if (endedAt === null) {
@@ -115,7 +115,7 @@ export async function updateSession(
     } else {
       // Editing a completed session's start and end times
       if (!Number.isFinite(endedAt) || endedAt <= 0) {
-        throw new AppError('اكتب التاريخ والوقت كاملين');
+        throw new AppError('اكتبي التاريخ والوقت كاملين');
       }
       assertValidInterval(startedAt, endedAt);
       await assertNoOverlap(startedAt, endedAt, id);
@@ -135,7 +135,7 @@ export async function addManualSession(startedAt: number, endedAt: number): Prom
     await assertNoOverlap(startedAt, endedAt);
     const leave = await db.leaves.where('date').equals(cairoDateKey(startedAt)).first();
     if (leave) {
-      throw new AppError('اليوم ده متسجل إجازة، مينفعش تسجله شغل');
+      throw new AppError('اليوم ده متسجل إجازة، مينفعش تسجليه شغل');
     }
     await db.sessions.add({ startedAt, endedAt });
   });
@@ -180,7 +180,7 @@ export async function addLeave(dateKey: string): Promise<void> {
     const dayEnd = wallTimeToMs(addDaysToDateKey(dateKey, 1), 0, 0);
     const worked = await db.sessions.where('startedAt').between(dayStart, dayEnd, true, false).count();
     if (worked > 0) {
-      throw new AppError('فيه شغل متسجل في اليوم ده، مينفعش تسجله إجازة');
+      throw new AppError('فيه شغل متسجل في اليوم ده، مينفعش تسجليه إجازة');
     }
     await db.leaves.add({ date: dateKey });
   });

@@ -30,7 +30,7 @@ export function LeaveSheet({ leaves, allowance, payrollKey: targetPayrollKey, on
 
   async function handleAdd() {
     if (!date) {
-      setError('اختار تاريخ الإجازة');
+      setError('اختاري تاريخ الإجازة');
       return;
     }
     setSaving(true);
@@ -57,7 +57,7 @@ export function LeaveSheet({ leaves, allowance, payrollKey: targetPayrollKey, on
   return (
     <Sheet title="تسجيل إجازة" onClose={onClose}>
       <p className="text-sm text-ink-muted">
-        متبقي لك {remaining} من {allowance} إجازات في الفترة دي.
+        فاضلك {remaining} من {allowance} إجازات في الفترة دي.
       </p>
       <div className="mt-4 flex items-end gap-3">
         <div className="flex-1">
