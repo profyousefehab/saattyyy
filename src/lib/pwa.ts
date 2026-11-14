@@ -31,14 +31,15 @@ class PwaManager {
     }
 
     try {
-      registerSW({
+      const updateSW = registerSW({
         immediate: true,
         onOfflineReady: () => {
           this.offlineReady = true;
           this.notify();
         },
         onNeedRefresh: () => {
-          // Automatic or notify update
+          // Automatically apply update and refresh client
+          updateSW(true);
         },
         onRegistered: (registration) => {
           if (registration?.active) {

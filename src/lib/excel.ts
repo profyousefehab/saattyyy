@@ -143,14 +143,38 @@ export async function exportPayrollReport(payrollKey: string, ledger: LedgerData
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
+  const filename = `saaty-payroll-${payrollKey}.xlsx`;
+
+  // On mobile (iOS / Android), prefer Web Share API if supported
+  if (typeof navigator !== 'undefined' && typeof navigator.canShare === 'function') {
+    try {
+      const file = new File([blob], filename, {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: `تقرير ساعاتي - ${labels.title}`,
+        });
+        return;
+      }
+    } catch (e: unknown) {
+      if ((e as { name?: string })?.name === 'AbortError') {
+        // User cancelled share dialog - do not treat as error
+        return;
+      }
+      // Fallback to direct download
+    }
+  }
+
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `saaty-payroll-${payrollKey}.xlsx`;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 interface RateBreakdownEntry {
