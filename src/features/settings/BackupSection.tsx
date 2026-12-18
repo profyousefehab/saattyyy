@@ -89,7 +89,7 @@ export function BackupSection() {
 
     try {
       await restoreBackup(pendingRestore.payload);
-      setLastBackup(Date.now());
+      setLastBackup(getLastBackupTimestamp());
       toast('رجعنا كل بياناتك بنجاح وحفظنا نسخة أمان احتياطي');
       setPendingRestore(null);
     } catch (error) {

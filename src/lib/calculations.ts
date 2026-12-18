@@ -1,7 +1,6 @@
 import type { LeaveRecord, RateRecord, Settings, WorkSession } from '@/lib/db';
 import {
   cairoDateKey,
-  cairoMonthKey,
   isDateInPayrollCycle,
   payrollCycleRange,
   payrollKeyForTimestamp,
@@ -44,8 +43,12 @@ export interface MonthSummary {
 const MS_PER_HOUR = 3_600_000;
 
 export function rateRecordAt(rates: RateRecord[], timestamp: number): RateRecord {
-  let current = rates[0];
-  for (const rate of rates) {
+  if (rates.length === 0) {
+    throw new Error('مفيش سعر ساعة مسجل، ضيفي سعر من الإعدادات الأول');
+  }
+  const sorted = [...rates].sort((a, b) => a.effectiveFrom - b.effectiveFrom);
+  let current = sorted[0];
+  for (const rate of sorted) {
     if (rate.effectiveFrom <= timestamp) {
       current = rate;
     } else {
@@ -55,7 +58,7 @@ export function rateRecordAt(rates: RateRecord[], timestamp: number): RateRecord
   return current;
 }
 
-export function sessionDurationMs(session: WorkSession, now: number): number {
+export function sessionDurationMs(session: Pick<WorkSession, 'startedAt' | 'endedAt'>, now: number): number {
   return Math.max(0, (session.endedAt ?? now) - session.startedAt);
 }
 
@@ -66,7 +69,7 @@ export interface RateSegment {
   earningsPiastres: number;
 }
 
-export function sessionRateSegments(session: WorkSession, rates: RateRecord[], now: number): RateSegment[] {
+export function sessionRateSegments(session: Pick<WorkSession, 'startedAt' | 'endedAt'>, rates: RateRecord[], now: number): RateSegment[] {
   const start = session.startedAt;
   const end = session.endedAt ?? now;
   if (end <= start) return [];
@@ -89,7 +92,7 @@ export function sessionRateSegments(session: WorkSession, rates: RateRecord[], n
   return segments;
 }
 
-export function sessionEarningsPiastres(session: WorkSession, rates: RateRecord[], now: number): number {
+export function sessionEarningsPiastres(session: Pick<WorkSession, 'startedAt' | 'endedAt'>, rates: RateRecord[], now: number): number {
   return sessionRateSegments(session, rates, now).reduce((sum, segment) => sum + segment.earningsPiastres, 0);
 }
 
@@ -133,56 +136,11 @@ export function summarizeDay(data: LedgerData, dateKey: string, now: number): Da
 }
 
 /**
- * Summarizes a given month (calendar-month boundary, kept for backward compatibility).
- * IMPORTANT: Unfinished sessions (endedAt === null) are included in the `days` list
- * so they can be viewed in the log, but are NOT counted towards finalized earnings,
- * hours worked, or worked day count until the session is formally ended.
- */
-export function summarizeMonth(data: LedgerData, monthKey: string, now: number): MonthSummary {
-  const days: DayEntry[] = data.sessions
-    .filter((session) => cairoMonthKey(session.startedAt) === monthKey)
-    .map((session) => ({
-      session,
-      dateKey: cairoDateKey(session.startedAt),
-      durationMs: sessionDurationMs(session, now),
-      earningsPiastres: sessionEarningsPiastres(session, data.rates, now),
-    }))
-    .sort((a, b) => b.session.startedAt - a.session.startedAt);
-
-  // Only finalized (completed) sessions count towards the month's official earnings and hours
-  const completedDays = days.filter((day) => day.session.endedAt !== null);
-  const workedMs = completedDays.reduce((sum, day) => sum + day.durationMs, 0);
-  const earningsPiastres = completedDays.reduce((sum, day) => sum + day.earningsPiastres, 0);
-  const workedDayCount = new Set(completedDays.map((day) => day.dateKey)).size;
-
-  const leaveUsed = data.leaves.filter((leave) => leave.date.startsWith(monthKey)).length;
-  const leaveRemaining = Math.max(0, data.settings.leaveAllowance - leaveUsed);
-
-  const monthStart = wallTimeToMs(`${monthKey}-01`, 0, 0);
-  const rateTime = monthKey === cairoMonthKey(now) ? now : monthStart;
-  const rate = rateRecordAt(data.rates, rateTime).piastresPerHour;
-  const targetPiastres = Math.round(
-    data.settings.plannedWorkdays * (data.settings.dailyTargetMinutes / 60) * rate,
-  );
-
-  return {
-    days,
-    workedMs,
-    earningsPiastres,
-    workedDayCount,
-    targetPiastres,
-    leaveUsed,
-    leaveRemaining,
-  };
-}
-
-/**
- * Summarizes a payroll cycle (25th of prev month → 24th of this month).
+ * Summarizes a payroll cycle (26th of prev month → 25th of this month, payday on the 25th).
  *
  * Sessions are assigned to a payroll cycle based on the Cairo-date of their startedAt.
  * Leaves are assigned based on their date key.
  *
- * This replaces summarizeMonth for all payroll-facing views.
  */
 export function summarizePayroll(data: LedgerData, payrollKey: string, now: number): MonthSummary {
   const range = payrollCycleRange(payrollKey);

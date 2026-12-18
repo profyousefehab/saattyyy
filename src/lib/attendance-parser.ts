@@ -1,5 +1,6 @@
 import type ExcelJS from 'exceljs';
 import { AppError } from '@/lib/errors';
+import { isRealDateKey } from '@/lib/time';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -12,6 +13,7 @@ export interface ParsedAttendanceRow {
   date: string; // YYYY-MM-DD
   checkIn?: string; // HH:MM
   checkOut?: string; // HH:MM
+  checkOutDate?: string; // YYYY-MM-DD when the sheet states it explicitly
   workedDuration?: string; // raw text
   confidence: 'high' | 'medium' | 'low';
   warnings: string[];
@@ -52,9 +54,12 @@ function isExcelSerialDate(value: number): boolean {
   return value >= 1 && value <= 73050;
 }
 
-function serialDateToYMD(serial: number): string {
-  const adjusted = serial > 60 ? serial - 1 : serial;
-  const ms = EXCEL_EPOCH_MS + adjusted * 86_400_000;
+export function serialDateToYMD(serial: number): string {
+  // Standard conversion: Excel serial 25569 = 1970-01-01. The 1899-12-30
+  // epoch already absorbs Excel's fictitious 1900-02-29 (serial 60), so
+  // no extra day may be subtracted. Serial 60 itself maps to 1900-02-28.
+  const wholeDays = Math.floor(serial);
+  const ms = EXCEL_EPOCH_MS + wholeDays * 86_400_000;
   const d = new Date(ms);
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
@@ -67,15 +72,21 @@ function serialDateToYMD(serial: number): string {
  * Handles standalone dates, standalone times, and combined date-time strings like:
  * "26/10/2026 03:26م", "2026/10/26 15:26:00", Excel Date objects, serial dates.
  */
-export function extractDateAndTime(raw: unknown): { date: string | null; time: string | null } {
+export function extractDateAndTime(
+  raw: unknown,
+  options?: { allowSerialDate?: boolean },
+): { date: string | null; time: string | null } {
   if (raw === null || raw === undefined) return { date: null, time: null };
 
   if (raw instanceof Date) {
-    const y = raw.getFullYear();
-    const m = String(raw.getMonth() + 1).padStart(2, '0');
-    const d = String(raw.getDate()).padStart(2, '0');
-    const h = String(raw.getHours()).padStart(2, '0');
-    const min = String(raw.getMinutes()).padStart(2, '0');
+    // ExcelJS builds Date objects in UTC for naive sheet values; read them
+    // back in UTC so the wall-clock date/time the sheet shows is preserved
+    // regardless of the device timezone.
+    const y = raw.getUTCFullYear();
+    const m = String(raw.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(raw.getUTCDate()).padStart(2, '0');
+    const h = String(raw.getUTCHours()).padStart(2, '0');
+    const min = String(raw.getUTCMinutes()).padStart(2, '0');
     return { date: `${y}-${m}-${d}`, time: `${h}:${min}` };
   }
 
@@ -88,7 +99,7 @@ export function extractDateAndTime(raw: unknown): { date: string | null; time: s
       const min = totalMinutes % 60;
       return { date: null, time: `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}` };
     }
-    if (isExcelSerialDate(raw)) {
+    if (options?.allowSerialDate && isExcelSerialDate(raw)) {
       return { date: serialDateToYMD(raw), time: null };
     }
   }
@@ -98,7 +109,7 @@ export function extractDateAndTime(raw: unknown): { date: string | null; time: s
 
   // Check pure numeric string as Excel serial date
   const numVal = Number(text);
-  if (!isNaN(numVal) && isExcelSerialDate(numVal)) {
+  if (options?.allowSerialDate && !isNaN(numVal) && isExcelSerialDate(numVal)) {
     return { date: serialDateToYMD(numVal), time: null };
   }
 
@@ -115,6 +126,7 @@ export function extractDateAndTime(raw: unknown): { date: string | null; time: s
     const day = Number(d);
     if (year >= 1900 && year <= 2099 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
       date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      if (!isRealDateKey(date)) date = null;
     }
   } else {
     // Match DD/MM/YYYY or DD-MM-YYYY
@@ -126,6 +138,7 @@ export function extractDateAndTime(raw: unknown): { date: string | null; time: s
       const year = Number(y);
       if (year >= 1900 && year <= 2099 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
         date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        if (!isRealDateKey(date)) date = null;
       }
     } else {
       // Match DD/MM/YY
@@ -137,6 +150,7 @@ export function extractDateAndTime(raw: unknown): { date: string | null; time: s
         const year = 2000 + Number(yy);
         if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
           date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          if (!isRealDateKey(date)) date = null;
         }
       }
     }
@@ -164,7 +178,7 @@ export function extractDateAndTime(raw: unknown): { date: string | null; time: s
 }
 
 export function normalizeDate(raw: string): string | null {
-  return extractDateAndTime(raw).date;
+  return extractDateAndTime(raw, { allowSerialDate: true }).date;
 }
 
 export function normalizeTime(raw: string): string | null {
@@ -296,10 +310,11 @@ export function parseTableGrid(
     let rowDate: string | null = null;
     let rowCheckIn: string | null = null;
     let rowCheckOut: string | null = null;
+    let rowCheckOutDate: string | null = null;
 
     // Check separate date column if mapped
     if (bestMapping.date !== undefined && bestMapping.date < row.length) {
-      const dt = extractDateAndTime(row[bestMapping.date]);
+      const dt = extractDateAndTime(row[bestMapping.date], { allowSerialDate: true });
       if (dt.date) {
         rowDate = dt.date;
       } else if (row[bestMapping.date].trim()) {
@@ -318,6 +333,7 @@ export function parseTableGrid(
     if (bestMapping.checkOut !== undefined && bestMapping.checkOut < row.length) {
       const dt = extractDateAndTime(row[bestMapping.checkOut]);
       if (dt.time) rowCheckOut = dt.time;
+      if (dt.date) rowCheckOutDate = dt.date;
       if (!rowDate && dt.date) rowDate = dt.date;
     }
 
@@ -370,6 +386,7 @@ export function parseTableGrid(
       date: rowDate,
       checkIn: rowCheckIn ?? undefined,
       checkOut: rowCheckOut ?? undefined,
+      checkOutDate: rowCheckOutDate ?? undefined,
       workedDuration: durationText,
       employeeName: rowName,
       employeeCode: rowCode,
@@ -438,11 +455,11 @@ function cellValueToString(cell: ExcelJS.Cell): string {
     return (v as { richText: Array<{ text: string }> }).richText.map((r) => r.text).join('');
   }
   if (v instanceof Date) {
-    const y = v.getFullYear();
-    const m = String(v.getMonth() + 1).padStart(2, '0');
-    const d = String(v.getDate()).padStart(2, '0');
-    const h = String(v.getHours()).padStart(2, '0');
-    const min = String(v.getMinutes()).padStart(2, '0');
+    const y = v.getUTCFullYear();
+    const m = String(v.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(v.getUTCDate()).padStart(2, '0');
+    const h = String(v.getUTCHours()).padStart(2, '0');
+    const min = String(v.getUTCMinutes()).padStart(2, '0');
     return `${y}-${m}-${d} ${h}:${min}`;
   }
   return String(v);
@@ -454,26 +471,32 @@ export async function parseExcelFile(file: File): Promise<ParseResult> {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);
 
-  const worksheet = workbook.worksheets[0];
-  if (!worksheet) {
+  if (workbook.worksheets.length === 0) {
     throw new AppError('الملف لا يحتوي على أي ورقة عمل');
   }
 
-  // Convert worksheet into 2D string grid
-  const grid: string[][] = [];
-  worksheet.eachRow({ includeEmpty: true }, (row) => {
-    const rowValues: string[] = [];
-    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-      // exceljs is 1-indexed, ensure rowValues aligns with 0-index
-      while (rowValues.length < colNumber - 1) {
-        rowValues.push('');
-      }
-      rowValues.push(cellValueToString(cell).trim());
+  // Pick the worksheet that actually contains the attendance table,
+  // not blindly the first one.
+  let best: ParseResult | null = null;
+  for (const worksheet of workbook.worksheets) {
+    const grid: string[][] = [];
+    worksheet.eachRow({ includeEmpty: true }, (row) => {
+      const rowValues: string[] = [];
+      row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+        while (rowValues.length < colNumber - 1) {
+          rowValues.push('');
+        }
+        rowValues.push(cellValueToString(cell).trim());
+      });
+      grid.push(rowValues);
     });
-    grid.push(rowValues);
-  });
-
-  return parseTableGrid(grid, file.name, 'excel');
+    const result = parseTableGrid(grid, file.name, 'excel');
+    if (!best || result.rows.length > best.rows.length) {
+      best = result;
+    }
+    if (result.rows.length > 0) break;
+  }
+  return best as ParseResult;
 }
 
 // ---------------------------------------------------------------------------
@@ -506,15 +529,12 @@ export async function parsePdfFile(file: File): Promise<ParseResult> {
 // Main Dispatcher
 // ---------------------------------------------------------------------------
 
-const EXCEL_EXTENSIONS = ['.xlsx', '.xls'];
+const EXCEL_EXTENSIONS = ['.xlsx'];
 const CSV_EXTENSIONS = ['.csv'];
 const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg'];
 const PDF_EXTENSIONS = ['.pdf'];
 
-const EXCEL_MIMES = [
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'application/vnd.ms-excel',
-];
+const EXCEL_MIMES = ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
 const CSV_MIMES = ['text/csv', 'application/csv', 'text/plain'];
 const IMAGE_MIMES = ['image/png', 'image/jpeg'];
 const PDF_MIMES = ['application/pdf'];
@@ -531,6 +551,9 @@ export async function parseAttendanceFile(file: File): Promise<ParseResult> {
   if (CSV_EXTENSIONS.includes(ext) || CSV_MIMES.includes(mime)) {
     return parseCsvFile(file);
   }
+  if (ext === '.xls' || mime === 'application/vnd.ms-excel') {
+    throw new AppError('صيغة .xls القديمة مش مدعومة. افتحي الملف واحفظيه بصيغة .xlsx وبعدين ارفعيه تاني.');
+  }
   if (EXCEL_EXTENSIONS.includes(ext) || EXCEL_MIMES.includes(mime)) {
     return parseExcelFile(file);
   }
@@ -542,6 +565,18 @@ export async function parseAttendanceFile(file: File): Promise<ParseResult> {
   }
 
   throw new AppError(
-    `نوع الملف غير مدعوم (${ext || mime}). الأنواع المدعومة: Excel (.xlsx/.xls)، CSV (.csv)، صور (.png/.jpg)، PDF.`,
+    `نوع الملف غير مدعوم (${ext || mime}). الأنواع المدعومة: Excel (.xlsx)، CSV (.csv)، صور (.png/.jpg)، PDF.`,
   );
 }
+
+/** Parse a worked-duration cell like "06:33:00" or "6.5" into minutes. */
+export function parseDurationMinutes(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const text = arabicToWestern(raw.trim());
+  const hms = /^(\d{1,3}):(\d{2})(?::(\d{2}))?$/.exec(text);
+  if (hms) return Number(hms[1]) * 60 + Number(hms[2]) + Math.round(Number(hms[3] ?? 0) / 60);
+  const hours = Number(text);
+  if (Number.isFinite(hours) && hours > 0 && hours <= 48) return Math.round(hours * 60);
+  return null;
+}
+

@@ -8,7 +8,7 @@ interface PayrollSwitcherProps {
   onChange: (payrollKey: string) => void;
 }
 
-export function PayrollSwitcher({ payrollKey, currentPayrollKey, onChange }: PayrollSwitcherProps) {
+export function PayrollSwitcher({ payrollKey, onChange }: PayrollSwitcherProps) {
   const labels = formatPayrollLabels(payrollKey);
 
   return (

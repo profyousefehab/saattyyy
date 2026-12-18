@@ -1,4 +1,12 @@
-import { db, type SettingRecord, type Settings, type SettingKey, type WorkSession } from '@/lib/db';
+import {
+  db,
+  settingStorageKey,
+  DEFAULT_PIASTRES_PER_HOUR,
+  type SettingRecord,
+  type Settings,
+  type SettingKey,
+} from '@/lib/db';
+import { getActiveEmployeeId } from '@/lib/employee-features';
 import { AppError } from '@/lib/errors';
 import { addDaysToDateKey, cairoDateKey, wallTimeToMs } from '@/lib/time';
 
@@ -14,9 +22,14 @@ async function ensureDbOpen(): Promise<void> {
   }
 }
 
+export const MAX_SESSION_MS = 16 * 60 * 60 * 1000;
+
 function assertValidInterval(startedAt: number, endedAt: number) {
   if (endedAt <= startedAt) {
     throw new AppError('وقت ما مشيتي لازم يكون بعد وقت وصولك');
+  }
+  if (endedAt - startedAt > MAX_SESSION_MS) {
+    throw new AppError('مدة الشغل أكتر من 16 ساعة، راجعي وقت الوصول والمغادرة');
   }
   // Allow a tiny 1-second margin of clock drift between Date.now() calls
   if (endedAt > Date.now() + 1000) {
@@ -25,9 +38,11 @@ function assertValidInterval(startedAt: number, endedAt: number) {
 }
 
 async function assertNoOverlap(startedAt: number, endedAt: number, ignoreId?: number) {
+  const employeeId = getActiveEmployeeId();
   const overlap = await db.sessions
     .filter(
       (session) =>
+        session.employeeId === employeeId &&
         session.id !== ignoreId &&
         session.startedAt < endedAt &&
         (session.endedAt ?? Infinity) > startedAt,
@@ -39,16 +54,6 @@ async function assertNoOverlap(startedAt: number, endedAt: number, ignoreId?: nu
 }
 
 /**
- * Retrieve the current open session directly from IndexedDB.
- */
-export async function getActiveSession(): Promise<WorkSession | undefined> {
-  await ensureDbOpen();
-  const openSessions = await db.sessions.filter((s) => s.endedAt === null).toArray();
-  if (openSessions.length === 0) return undefined;
-  return openSessions.sort((a, b) => b.startedAt - a.startedAt)[0];
-}
-
-/**
  * Start a new work session.
  * Saves the session's exact startedAt timestamp immediately to IndexedDB.
  * Prevents creating duplicate active sessions.
@@ -57,12 +62,15 @@ export async function startSession(startedAt: number): Promise<number> {
   await ensureDbOpen();
   const safeStartedAt = Math.min(startedAt, Date.now());
 
+  const employeeId = getActiveEmployeeId();
   return db.transaction('rw', db.sessions, async () => {
-    const open = await db.sessions.filter((session) => session.endedAt === null).first();
+    const open = await db.sessions
+      .filter((session) => session.employeeId === employeeId && session.endedAt === null)
+      .first();
     if (open) {
       throw new AppError('فيه يوم شغل مفتوح ولسه شغال');
     }
-    const id = await db.sessions.add({ startedAt: safeStartedAt, endedAt: null });
+    const id = await db.sessions.add({ employeeId, startedAt: safeStartedAt, endedAt: null });
     return id as number;
   });
 }
@@ -74,7 +82,7 @@ export async function endSession(id: number, endedAt: number): Promise<void> {
   await ensureDbOpen();
   await db.transaction('rw', db.sessions, async () => {
     const session = await db.sessions.get(id);
-    if (!session || session.endedAt !== null) {
+    if (!session || session.employeeId !== getActiveEmployeeId() || session.endedAt !== null) {
       throw new AppError('اليوم ده مش مفتوح أصلاً');
     }
     assertValidInterval(session.startedAt, endedAt);
@@ -91,7 +99,7 @@ export async function updateSession(
   await ensureDbOpen();
   await db.transaction('rw', [db.sessions, db.leaves], async () => {
     const session = await db.sessions.get(id);
-    if (!session) {
+    if (!session || session.employeeId !== getActiveEmployeeId()) {
       throw new AppError('اليوم ده مش موجود');
     }
 
@@ -103,7 +111,10 @@ export async function updateSession(
       throw new AppError('وقت وصولك مينفعش يكون في المستقبل');
     }
 
-    const leave = await db.leaves.where('date').equals(cairoDateKey(startedAt)).first();
+    const leave = await db.leaves
+      .where('[employeeId+date]')
+      .equals([getActiveEmployeeId(), cairoDateKey(startedAt)])
+      .first();
     if (leave) {
       throw new AppError('اليوم ده متسجل إجازة، مينفعش تسجليه شغل');
     }
@@ -133,21 +144,30 @@ export async function addManualSession(startedAt: number, endedAt: number): Prom
   await db.transaction('rw', [db.sessions, db.leaves], async () => {
     assertValidInterval(startedAt, endedAt);
     await assertNoOverlap(startedAt, endedAt);
-    const leave = await db.leaves.where('date').equals(cairoDateKey(startedAt)).first();
+    const leave = await db.leaves
+      .where('[employeeId+date]')
+      .equals([getActiveEmployeeId(), cairoDateKey(startedAt)])
+      .first();
     if (leave) {
       throw new AppError('اليوم ده متسجل إجازة، مينفعش تسجليه شغل');
     }
-    await db.sessions.add({ startedAt, endedAt });
+    await db.sessions.add({ employeeId: getActiveEmployeeId(), startedAt, endedAt });
   });
 }
 
 export async function deleteSession(id: number): Promise<void> {
   await ensureDbOpen();
-  await db.sessions.delete(id);
+  const session = await db.sessions.get(id);
+  if (session && session.employeeId === getActiveEmployeeId()) {
+    await db.sessions.delete(id);
+  }
 }
 
 async function assertRateStartIsFree(effectiveFrom: number, ignoreId?: number) {
-  const clash = await db.rates.where('effectiveFrom').equals(effectiveFrom).first();
+  const clash = await db.rates
+    .where('[employeeId+effectiveFrom]')
+    .equals([getActiveEmployeeId(), effectiveFrom])
+    .first();
   if (clash && clash.id !== ignoreId) {
     throw new AppError('فيه سعر بيبدأ في اليوم ده بالفعل');
   }
@@ -157,7 +177,7 @@ export async function addRate(input: RateInput): Promise<void> {
   await ensureDbOpen();
   await db.transaction('rw', db.rates, async () => {
     await assertRateStartIsFree(input.effectiveFrom);
-    await db.rates.add(input);
+    await db.rates.add({ ...input, employeeId: getActiveEmployeeId() });
   });
 }
 
@@ -165,6 +185,10 @@ export async function updateRate(id: number, input: RateInput): Promise<void> {
   await ensureDbOpen();
   await db.transaction('rw', db.rates, async () => {
     await assertRateStartIsFree(input.effectiveFrom, id);
+    const existing = await db.rates.get(id);
+    if (!existing || existing.employeeId !== getActiveEmployeeId()) {
+      throw new AppError('السعر ده مش موجود');
+    }
     await db.rates.update(id, input);
   });
 }
@@ -172,38 +196,66 @@ export async function updateRate(id: number, input: RateInput): Promise<void> {
 export async function addLeave(dateKey: string): Promise<void> {
   await ensureDbOpen();
   await db.transaction('rw', [db.leaves, db.sessions], async () => {
-    const existing = await db.leaves.where('date').equals(dateKey).first();
+    const existing = await db.leaves
+      .where('[employeeId+date]')
+      .equals([getActiveEmployeeId(), dateKey])
+      .first();
     if (existing) {
       throw new AppError('الإجازة دي متسجلة قبل كده');
     }
     const dayStart = wallTimeToMs(dateKey, 0, 0);
     const dayEnd = wallTimeToMs(addDaysToDateKey(dateKey, 1), 0, 0);
-    const worked = await db.sessions.where('startedAt').between(dayStart, dayEnd, true, false).count();
+    const worked = await db.sessions
+      .where('[employeeId+startedAt]')
+      .between([getActiveEmployeeId(), dayStart], [getActiveEmployeeId(), dayEnd], true, false)
+      .count();
     if (worked > 0) {
       throw new AppError('فيه شغل متسجل في اليوم ده، مينفعش تسجليه إجازة');
     }
-    await db.leaves.add({ date: dateKey });
+    await db.leaves.add({ employeeId: getActiveEmployeeId(), date: dateKey });
   });
 }
 
 export async function deleteLeave(id: number): Promise<void> {
   await ensureDbOpen();
-  await db.leaves.delete(id);
+  const leave = await db.leaves.get(id);
+  if (leave && leave.employeeId === getActiveEmployeeId()) {
+    await db.leaves.delete(id);
+  }
 }
 
 export async function saveSettings(values: Settings): Promise<void> {
   await ensureDbOpen();
-  const rows: SettingRecord[] = (Object.keys(values) as SettingKey[]).map((key) => ({
-    key,
-    value: values[key],
+  const employeeId = getActiveEmployeeId();
+  const rows: SettingRecord[] = (Object.keys(values) as SettingKey[]).map((settingKey) => ({
+    key: settingStorageKey(employeeId, settingKey),
+    employeeId,
+    settingKey,
+    value: values[settingKey],
   }));
   await db.settings.bulkPut(rows);
+}
+
+/** Seed a default rate for an employee who has none yet (e.g. after switching). */
+export async function ensureEmployeeSeed(employeeId: string): Promise<void> {
+  await ensureDbOpen();
+  const count = await db.rates.where('employeeId').equals(employeeId).count();
+  if (count === 0) {
+    await db.rates.add({
+      employeeId,
+      effectiveFrom: 0,
+      piastresPerHour: DEFAULT_PIASTRES_PER_HOUR,
+      note: 'السعر الأساسي',
+    });
+  }
 }
 
 export function toSettings(rows: SettingRecord[], defaults: Settings): Settings {
   const settings = { ...defaults };
   for (const row of rows) {
-    settings[row.key] = row.value;
+    if (row.settingKey in settings) {
+      settings[row.settingKey] = row.value;
+    }
   }
   return settings;
 }

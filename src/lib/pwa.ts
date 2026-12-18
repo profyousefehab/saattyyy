@@ -7,6 +7,8 @@ class PwaManager {
   private online = typeof navigator !== 'undefined' ? navigator.onLine : true;
   private listeners = new Set<Listener>();
   private initialized = false;
+  private updateReady = false;
+  private applyUpdate: (() => Promise<void>) | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -38,8 +40,14 @@ class PwaManager {
           this.notify();
         },
         onNeedRefresh: () => {
-          // Automatically apply update and refresh client
-          updateSW(true);
+          // Never force-reload while a sheet/form may hold unsaved work.
+          // The update applies on next app open, or when the user confirms
+          // via applyPendingUpdate() with no sheet open.
+          this.updateReady = true;
+          this.applyUpdate = async () => {
+            await updateSW(true);
+          };
+          this.notify();
         },
         onRegistered: (registration) => {
           if (registration?.active) {
@@ -75,6 +83,20 @@ class PwaManager {
 
   public isOfflineReady(): boolean {
     return this.offlineReady;
+  }
+
+  public isUpdateReady(): boolean {
+    return this.updateReady;
+  }
+
+  /** Apply a pending update only when no sheet/dialog is open. */
+  public async applyPendingUpdate(): Promise<boolean> {
+    if (!this.updateReady || !this.applyUpdate) return false;
+    if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]')) {
+      return false;
+    }
+    await this.applyUpdate();
+    return true;
   }
 }
 

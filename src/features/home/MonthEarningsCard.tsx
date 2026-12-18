@@ -28,6 +28,7 @@ export function MonthEarningsCard({
           {periodSubtitle && (
             <p className="mt-1 text-xs text-ink-muted">{periodSubtitle}</p>
           )}
+          {payday && <p className="mt-0.5 text-xs text-ink-muted">{payday}</p>}
         </div>
         <span className="tabular-nums font-medium">{formatPercent(percent)}</span>
       </div>

@@ -1,30 +1,48 @@
-import { db, DEFAULT_SETTINGS, type LeaveRecord, type RateRecord, type SettingKey, type SettingRecord, type Settings, type WorkSession } from '@/lib/db';
-import { toSettings } from '@/lib/repository';
+import {
+  db,
+  settingStorageKey,
+  DEFAULT_SETTINGS,
+  type EmployeeFeaturesRecord,
+  type ImportDismissalRecord,
+  type ImportHistoryRecord,
+  type LeaveRecord,
+  type RateRecord,
+  type SettingKey,
+  type SettingRecord,
+  type Settings,
+  type WorkSession,
+} from '@/lib/db';
+import { toSettings, MAX_SESSION_MS } from '@/lib/repository';
+import { getActiveEmployee, getActiveEmployeeId } from '@/lib/employee-features';
+import { isRealDateKey } from '@/lib/time';
 import { AppError } from '@/lib/errors';
 
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
 export const LAST_BACKUP_STORAGE_KEY = 'saatty_last_backup_timestamp';
+
+const SETTING_KEYS: SettingKey[] = ['dailyTargetMinutes', 'plannedWorkdays', 'leaveAllowance'];
 
 export interface BackupPayload {
   app: 'saatty';
   version: number;
   exportedAt: string;
+  /** Owner of this backup. Absent in v1 backups (pre-separation). */
+  employeeId?: string;
   data: {
     sessions: WorkSession[];
     rates: RateRecord[];
     leaves: LeaveRecord[];
     settings: Settings;
+    employeeFeatures?: EmployeeFeaturesRecord[];
+    importHistory?: ImportHistoryRecord[];
+    importDismissals?: ImportDismissalRecord[];
   };
 }
 
 export interface ValidationSuccess {
   valid: true;
   payload: BackupPayload;
-  summary: {
-    sessionCount: number;
-    rateCount: number;
-    leaveCount: number;
-  };
+  summary: { sessionCount: number; rateCount: number; leaveCount: number };
 }
 
 export interface ValidationFailure {
@@ -34,102 +52,124 @@ export interface ValidationFailure {
 
 export type ValidationResult = ValidationSuccess | ValidationFailure;
 
+function fail(error: string): ValidationFailure {
+  return { valid: false, error };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
 /**
- * Validate an unknown parsed JSON object to ensure it is a safe and well-formed Saatty backup.
+ * Validate an unknown parsed JSON object as a safe Saatty backup.
+ * Semantic checks run before anything is written: session order/overlap,
+ * at most one open session, no future sessions, real calendar dates,
+ * integer piastres, whitelisted settings keys.
  */
-export function validateBackup(raw: unknown): ValidationResult {
-  if (!raw || typeof raw !== 'object') {
-    return { valid: false, error: 'الملف ليس بتنسيق JSON صالح' };
+export function validateBackup(raw: unknown, now: number = Date.now()): ValidationResult {
+  if (!isRecord(raw)) return fail('الملف ليس بتنسيق JSON صالح');
+  if (raw.app !== 'saatty') return fail('هذا الملف ليس نسخة احتياطية خاصة بتطبيق ساعاتي');
+  if (typeof raw.version !== 'number' || raw.version < 1 || raw.version > BACKUP_VERSION) {
+    return fail(`إصدار النسخة الاحتياطية (${raw.version}) غير متوافق مع هذا التطبيق`);
   }
+  if (!isRecord(raw.data)) return fail('بيانات النسخة الاحتياطية مفقودة أو غير صالحة');
+  const data = raw.data;
 
-  const obj = raw as Record<string, unknown>;
-
-  // Check app identifier
-  if (obj.app !== 'saatty') {
-    return { valid: false, error: 'هذا الملف ليس نسخة احتياطية خاصة بتطبيق ساعاتي' };
-  }
-
-  // Check version
-  if (typeof obj.version !== 'number' || obj.version < 1 || obj.version > BACKUP_VERSION) {
-    return { valid: false, error: `إصدار النسخة الاحتياطية (${obj.version}) غير متوافق مع هذا التطبيق` };
-  }
-
-  // Check data container
-  if (!obj.data || typeof obj.data !== 'object') {
-    return { valid: false, error: 'بيانات النسخة الاحتياطية مفقودة أو غير صالحة' };
-  }
-
-  const data = obj.data as Record<string, unknown>;
-
-  // Validate sessions
-  if (!Array.isArray(data.sessions)) {
-    return { valid: false, error: 'سجل جلسات العمل مفقود أو غير صالح' };
-  }
+  if (!Array.isArray(data.sessions)) return fail('سجل جلسات العمل مفقود أو غير صالح');
+  let openCount = 0;
+  const intervals: Array<{ start: number; end: number }> = [];
   for (let i = 0; i < data.sessions.length; i++) {
-    const s = data.sessions[i];
-    if (!s || typeof s !== 'object') {
-      return { valid: false, error: `جلسة العمل رقم ${i + 1} غير صالحة` };
-    }
-    const session = s as Record<string, unknown>;
+    const session = data.sessions[i];
+    if (!isRecord(session)) return fail(`جلسة العمل رقم ${i + 1} غير صالحة`);
     if (typeof session.startedAt !== 'number' || !Number.isFinite(session.startedAt) || session.startedAt <= 0) {
-      return { valid: false, error: `وقت بدء جلسة العمل رقم ${i + 1} غير صالح` };
+      return fail(`وقت بدء جلسة العمل رقم ${i + 1} غير صالح`);
     }
-    if (session.endedAt !== null && (typeof session.endedAt !== 'number' || !Number.isFinite(session.endedAt))) {
-      return { valid: false, error: `وقت انتهاء جلسة العمل رقم ${i + 1} غير صالح` };
+    if (session.startedAt > now) return fail(`جلسة العمل رقم ${i + 1} في المستقبل`);
+    if (session.source !== undefined && session.source !== 'manual' && session.source !== 'import') {
+      return fail(`مصدر جلسة العمل رقم ${i + 1} غير صالح`);
+    }
+    if (session.endedAt === null) {
+      openCount++;
+      intervals.push({ start: session.startedAt, end: Infinity });
+    } else {
+      if (typeof session.endedAt !== 'number' || !Number.isFinite(session.endedAt)) {
+        return fail(`وقت انتهاء جلسة العمل رقم ${i + 1} غير صالح`);
+      }
+      if (session.endedAt <= session.startedAt) {
+        return fail(`وقت انتهاء جلسة العمل رقم ${i + 1} قبل وقت بدئها`);
+      }
+      if (session.endedAt > now) return fail(`جلسة العمل رقم ${i + 1} بتنتهي في المستقبل`);
+      if (session.endedAt - session.startedAt > MAX_SESSION_MS) {
+        return fail(`جلسة العمل رقم ${i + 1} أطول من 16 ساعة`);
+      }
+      intervals.push({ start: session.startedAt, end: session.endedAt });
+    }
+  }
+  if (openCount > 1) return fail('النسخة فيها أكتر من جلسة مفتوحة');
+  intervals.sort((a, b) => a.start - b.start);
+  for (let i = 1; i < intervals.length; i++) {
+    if (intervals[i].start < intervals[i - 1].end) {
+      return fail('النسخة فيها جلسات عمل متداخلة');
     }
   }
 
-  // Validate rates
-  if (!Array.isArray(data.rates)) {
-    return { valid: false, error: 'سجل أسعار الساعة مفقود أو غير صالح' };
+  if (!Array.isArray(data.rates) || data.rates.length === 0) {
+    return fail('سجل الأسعار يجب أن يحتوي على سعر أساسي واحد على الأقل');
   }
-  if (data.rates.length === 0) {
-    return { valid: false, error: 'سجل الأسعار يجب أن يحتوي على سعر أساسي واحد على الأقل' };
-  }
+  const rateStarts = new Set<number>();
   for (let i = 0; i < data.rates.length; i++) {
-    const r = data.rates[i];
-    if (!r || typeof r !== 'object') {
-      return { valid: false, error: `سجل السعر رقم ${i + 1} غير صالح` };
-    }
-    const rate = r as Record<string, unknown>;
+    const rate = data.rates[i];
+    if (!isRecord(rate)) return fail(`سجل السعر رقم ${i + 1} غير صالح`);
     if (typeof rate.effectiveFrom !== 'number' || !Number.isFinite(rate.effectiveFrom) || rate.effectiveFrom < 0) {
-      return { valid: false, error: `تاريخ بدء السعر رقم ${i + 1} غير صالح` };
+      return fail(`تاريخ بدء السعر رقم ${i + 1} غير صالح`);
     }
-    if (typeof rate.piastresPerHour !== 'number' || !Number.isFinite(rate.piastresPerHour) || rate.piastresPerHour <= 0) {
-      return { valid: false, error: `قيمة أجر الساعة في السجل رقم ${i + 1} غير صالحة` };
+    if (rateStarts.has(rate.effectiveFrom)) return fail('النسخة فيها سعرين بيبدأوا في نفس الوقت');
+    rateStarts.add(rate.effectiveFrom);
+    if (
+      typeof rate.piastresPerHour !== 'number' ||
+      !Number.isInteger(rate.piastresPerHour) ||
+      rate.piastresPerHour <= 0
+    ) {
+      return fail(`قيمة أجر الساعة في السجل رقم ${i + 1} غير صالحة (لازم قرش صحيح موجب)`);
+    }
+    if (rate.note !== undefined && typeof rate.note !== 'string') {
+      return fail(`ملاحظة السعر رقم ${i + 1} غير صالحة`);
     }
   }
 
-  // Validate leaves
-  if (!Array.isArray(data.leaves)) {
-    return { valid: false, error: 'سجل الإجازات مفقود أو غير صالح' };
-  }
+  if (!Array.isArray(data.leaves)) return fail('سجل الإجازات مفقود أو غير صالح');
+  const leaveDates = new Set<string>();
   for (let i = 0; i < data.leaves.length; i++) {
-    const l = data.leaves[i];
-    if (!l || typeof l !== 'object') {
-      return { valid: false, error: `سجل الإجازة رقم ${i + 1} غير صالح` };
+    const leave = data.leaves[i];
+    if (!isRecord(leave) || typeof leave.date !== 'string' || !isRealDateKey(leave.date)) {
+      return fail(`تاريخ الإجازة رقم ${i + 1} غير صالح`);
     }
-    const leave = l as Record<string, unknown>;
-    if (typeof leave.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(leave.date)) {
-      return { valid: false, error: `تاريخ الإجازة رقم ${i + 1} غير صالح (المتوقع صيغة YYYY-MM-DD)` };
+    if (leaveDates.has(leave.date)) return fail('النسخة فيها إجازة مكررة في نفس اليوم');
+    leaveDates.add(leave.date);
+  }
+
+  if (!isRecord(data.settings)) return fail('إعدادات التطبيق مفقودة أو غير صالحة');
+  for (const key of Object.keys(data.settings)) {
+    if (!SETTING_KEYS.includes(key as SettingKey)) {
+      return fail(`إعداد غير معروف في النسخة: "${key}"`);
+    }
+  }
+  for (const key of SETTING_KEYS) {
+    const value = data.settings[key];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      return fail(`قيمة الإعداد "${key}" غير صالحة`);
     }
   }
 
-  // Validate settings
-  if (!data.settings || typeof data.settings !== 'object') {
-    return { valid: false, error: 'إعدادات التطبيق مفقودة أو غير صالحة' };
-  }
-  const settings = data.settings as Record<string, unknown>;
-  const keys: SettingKey[] = ['dailyTargetMinutes', 'plannedWorkdays', 'leaveAllowance'];
-  for (const key of keys) {
-    if (typeof settings[key] !== 'number' || !Number.isFinite(settings[key]) || (settings[key] as number) < 0) {
-      return { valid: false, error: `قيمة الإعداد "${key}" غير صالحة` };
+  for (const table of ['employeeFeatures', 'importHistory', 'importDismissals'] as const) {
+    if (data[table] !== undefined && !Array.isArray(data[table])) {
+      return fail(`جدول ${table} في النسخة غير صالح`);
     }
   }
 
   return {
     valid: true,
-    payload: raw as BackupPayload,
+    payload: raw as unknown as BackupPayload,
     summary: {
       sessionCount: data.sessions.length,
       rateCount: data.rates.length,
@@ -138,51 +178,69 @@ export function validateBackup(raw: unknown): ValidationResult {
   };
 }
 
-/**
- * Fetch all data currently stored in IndexedDB.
- */
+/** Fetch the active employee's complete data for backup. */
 export async function getCurrentBackupPayload(): Promise<BackupPayload> {
-  const [sessions, rates, leaves, settingRows] = await Promise.all([
-    db.sessions.orderBy('startedAt').toArray(),
-    db.rates.orderBy('effectiveFrom').toArray(),
-    db.leaves.orderBy('date').toArray(),
-    db.settings.toArray(),
-  ]);
+  const employeeId = getActiveEmployeeId();
+  const [sessions, rates, leaves, settingRows, employeeFeatures, importHistory, importDismissals] =
+    await Promise.all([
+      db.sessions.where('employeeId').equals(employeeId).sortBy('startedAt'),
+      db.rates.where('employeeId').equals(employeeId).sortBy('effectiveFrom'),
+      db.leaves.where('employeeId').equals(employeeId).sortBy('date'),
+      db.settings.where('employeeId').equals(employeeId).toArray(),
+      db.employeeFeatures.where('employeeId').equals(employeeId).toArray(),
+      db.importHistory.where('employeeId').equals(employeeId).toArray(),
+      db.importDismissals.where('employeeId').equals(employeeId).toArray(),
+    ]);
 
   return {
     app: 'saatty',
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
+    employeeId,
     data: {
       sessions,
       rates,
       leaves,
       settings: toSettings(settingRows, DEFAULT_SETTINGS),
+      employeeFeatures,
+      importHistory,
+      importDismissals,
     },
   };
 }
 
 /**
- * Export a complete JSON backup and trigger a file download.
+ * Export a complete JSON backup. On mobile the Web Share sheet is used so
+ * success is only recorded after the user actually shares/saves the file;
+ * cancelling the share sheet does not mark a backup as done.
  */
 export async function exportBackupFile(filenamePrefix = 'saatty-backup'): Promise<BackupPayload> {
   const payload = await getCurrentBackupPayload();
   const jsonString = JSON.stringify(payload, null, 2);
-  const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-
   const dateStr = new Date().toISOString().slice(0, 10);
+  const fileName = `${filenamePrefix}-${dateStr}.json`;
+  const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
+
+  const file = new File([blob], fileName, { type: 'application/json' });
+  const nav = navigator as Navigator & {
+    canShare?: (data: { files: File[] }) => boolean;
+    share?: (data: { files: File[]; title?: string }) => Promise<void>;
+  };
+  if (nav.canShare?.({ files: [file] }) && nav.share) {
+    await nav.share({ files: [file], title: 'نسخة ساعاتي الاحتياطية' });
+    markBackupSuccess();
+    return payload;
+  }
+
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${filenamePrefix}-${dateStr}.json`;
+  link.download = fileName;
   document.body.appendChild(link);
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
-
-  // Record last backup timestamp
   markBackupSuccess();
-
   return payload;
 }
 
@@ -206,69 +264,94 @@ export function getLastBackupTimestamp(): number | null {
 }
 
 /**
- * Restore data from a validated BackupPayload transactionally.
- * Before touching existing data, a safety backup is exported.
+ * Restore the active employee's data from a validated backup, transactionally.
+ * A backup belonging to a different employee is refused. Other employees'
+ * data on this device is never touched. Restoring does not update the
+ * last-backup timestamp.
  */
 export async function restoreBackup(
   payload: BackupPayload,
   options?: { skipSafetyDownload?: boolean },
 ): Promise<{ restoredSessions: number; restoredRates: number; restoredLeaves: number }> {
-  // 1. Strict validation
   const validation = validateBackup(payload);
   if (!validation.valid) {
     throw new AppError(validation.error);
   }
 
-  // 2. Safety backup export (unless explicitly skipped)
+  const employeeId = getActiveEmployeeId();
+  if (payload.employeeId && payload.employeeId !== employeeId) {
+    throw new AppError(
+      `النسخة الاحتياطية دي بتاعة موظف تاني (${payload.employeeId}) والموظف الحالي ${getActiveEmployee().name}. بدّلي الموظف الأول لو عايزة تستعيديها.`,
+    );
+  }
+
   if (!options?.skipSafetyDownload) {
     await exportBackupFile('saatty-safety-backup-before-restore');
   }
 
-  // 3. Transactional restoration — if any write fails, everything rolls back
-  await db.transaction('rw', [db.sessions, db.rates, db.leaves, db.settings], async () => {
-    // Clear existing tables
-    await db.sessions.clear();
-    await db.rates.clear();
-    await db.leaves.clear();
-    await db.settings.clear();
+  await db.transaction(
+    'rw',
+    [db.sessions, db.rates, db.leaves, db.settings, db.employeeFeatures, db.importHistory, db.importDismissals],
+    async () => {
+      await db.sessions.where('employeeId').equals(employeeId).delete();
+      await db.rates.where('employeeId').equals(employeeId).delete();
+      await db.leaves.where('employeeId').equals(employeeId).delete();
+      await db.settings.where('employeeId').equals(employeeId).delete();
+      await db.employeeFeatures.where('employeeId').equals(employeeId).delete();
+      await db.importHistory.where('employeeId').equals(employeeId).delete();
+      await db.importDismissals.where('employeeId').equals(employeeId).delete();
 
-    // Insert sessions (omit id to allow fresh autoincrement sequence, preserving order)
-    const sessions = payload.data.sessions.map((s) => ({
-      startedAt: s.startedAt,
-      endedAt: s.endedAt,
-      source: s.source ?? 'manual',
-    }));
-    if (sessions.length > 0) {
-      await db.sessions.bulkAdd(sessions);
-    }
+      const sessions = payload.data.sessions.map((s) => ({
+        employeeId,
+        startedAt: s.startedAt,
+        endedAt: s.endedAt,
+        source: s.source ?? ('manual' as const),
+      }));
+      if (sessions.length > 0) await db.sessions.bulkAdd(sessions);
 
-    // Insert rates
-    const rates = payload.data.rates.map((r) => ({
-      effectiveFrom: r.effectiveFrom,
-      piastresPerHour: r.piastresPerHour,
-      note: r.note || '',
-    }));
-    if (rates.length > 0) {
-      await db.rates.bulkAdd(rates);
-    }
+      const rates = payload.data.rates.map((r) => ({
+        employeeId,
+        effectiveFrom: r.effectiveFrom,
+        piastresPerHour: r.piastresPerHour,
+        note: r.note || '',
+      }));
+      if (rates.length > 0) await db.rates.bulkAdd(rates);
 
-    // Insert leaves
-    const leaves = payload.data.leaves.map((l) => ({
-      date: l.date,
-    }));
-    if (leaves.length > 0) {
-      await db.leaves.bulkAdd(leaves);
-    }
+      const leaves = payload.data.leaves.map((l) => ({ employeeId, date: l.date }));
+      if (leaves.length > 0) await db.leaves.bulkAdd(leaves);
 
-    // Insert settings
-    const settingRows: SettingRecord[] = (Object.keys(payload.data.settings) as SettingKey[]).map((key) => ({
-      key,
-      value: payload.data.settings[key],
-    }));
-    await db.settings.bulkAdd(settingRows);
-  });
+      const settingRows: SettingRecord[] = SETTING_KEYS.map((settingKey) => ({
+        key: settingStorageKey(employeeId, settingKey),
+        employeeId,
+        settingKey,
+        value: payload.data.settings[settingKey],
+      }));
+      await db.settings.bulkAdd(settingRows);
 
-  markBackupSuccess();
+      const features = (payload.data.employeeFeatures ?? []).map((row) => ({
+        employeeId,
+        features: row.features ?? {},
+      }));
+      if (features.length > 0) await db.employeeFeatures.bulkPut(features);
+
+      const history = (payload.data.importHistory ?? []).map((row) => ({
+        employeeId,
+        importedAt: row.importedAt,
+        fileName: row.fileName,
+        recordsDetected: row.recordsDetected,
+        recordsAdded: row.recordsAdded,
+        recordsSkipped: row.recordsSkipped,
+        status: row.status,
+      }));
+      if (history.length > 0) await db.importHistory.bulkAdd(history);
+
+      const dismissals = (payload.data.importDismissals ?? []).map((row) => ({
+        employeeId,
+        dismissedAt: row.dismissedAt,
+      }));
+      if (dismissals.length > 0) await db.importDismissals.bulkPut(dismissals);
+    },
+  );
 
   return {
     restoredSessions: payload.data.sessions.length,
@@ -276,4 +359,3 @@ export async function restoreBackup(
     restoredLeaves: payload.data.leaves.length,
   };
 }
-

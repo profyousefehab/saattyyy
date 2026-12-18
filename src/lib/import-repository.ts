@@ -1,6 +1,7 @@
 import { db, type WorkSession } from '@/lib/db';
-import { AppError } from '@/lib/errors';
-import { addDaysToDateKey, cairoDateKey, parseTimeInput, wallTimeToMs } from '@/lib/time';
+import { addDaysToDateKey, cairoDateKey, isRealDateKey, parseTimeInput, wallTimeToMs } from '@/lib/time';
+import { getActiveEmployeeId } from '@/lib/employee-features';
+import { MAX_SESSION_MS } from '@/lib/repository';
 
 /**
  * Compute startedAt, endedAt, durationMs from dateKey, checkIn (HH:MM), checkOut (HH:MM).
@@ -10,8 +11,10 @@ export function computeSessionInterval(
   dateKey: string,
   checkIn: string,
   checkOut: string,
+  checkOutDateKey?: string,
 ): { startedAt: number; endedAt: number; durationMs: number; crossesMidnight: boolean } | null {
-  if (!dateKey || !checkIn || !checkOut) return null;
+  if (!dateKey || !checkIn || !checkOut || !isRealDateKey(dateKey)) return null;
+  if (checkOutDateKey && !isRealDateKey(checkOutDateKey)) return null;
   const startParts = parseTimeInput(checkIn);
   const endParts = parseTimeInput(checkOut);
   if (
@@ -29,48 +32,22 @@ export function computeSessionInterval(
     endParts.hour < startParts.hour ||
     (endParts.hour === startParts.hour && endParts.minute < startParts.minute);
 
-  const endDateKey = crossesMidnight ? addDaysToDateKey(dateKey, 1) : dateKey;
+  // An explicit checkout date from the sheet wins over overnight inference.
+  const endDateKey = checkOutDateKey ?? (crossesMidnight ? addDaysToDateKey(dateKey, 1) : dateKey);
   const endedAt = wallTimeToMs(endDateKey, endParts.hour, endParts.minute);
 
   if (endedAt <= startedAt) return null;
-  return { startedAt, endedAt, durationMs: endedAt - startedAt, crossesMidnight };
+  return {
+    startedAt,
+    endedAt,
+    durationMs: endedAt - startedAt,
+    crossesMidnight: endDateKey !== dateKey,
+  };
 }
 
 async function ensureDbOpen(): Promise<void> {
   if (!db.isOpen()) {
     await db.open();
-  }
-}
-
-function assertValidImportInterval(startedAt: number, endedAt: number): void {
-  if (endedAt <= startedAt) {
-    throw new AppError('وقت المغادرة لازم يكون بعد وقت الوصول');
-  }
-  // No future check — imported sessions are historical.
-}
-
-async function assertNoOverlap(
-  startedAt: number,
-  endedAt: number,
-  ignoreId?: number,
-): Promise<void> {
-  const overlap = await db.sessions
-    .filter(
-      (session) =>
-        session.id !== ignoreId &&
-        session.startedAt < endedAt &&
-        (session.endedAt ?? Infinity) > startedAt,
-    )
-    .first();
-  if (overlap) {
-    throw new AppError('الوقت ده بيتقاطع مع يوم شغل تاني');
-  }
-}
-
-async function assertNoLeaveOnDate(startedAt: number): Promise<void> {
-  const leave = await db.leaves.where('date').equals(cairoDateKey(startedAt)).first();
-  if (leave) {
-    throw new AppError('اليوم ده متسجل إجازة، مينفعش تسجله شغل');
   }
 }
 
@@ -84,31 +61,15 @@ export async function checkSessionOverlap(
   endedAt: number,
 ): Promise<WorkSession | undefined> {
   await ensureDbOpen();
+  const employeeId = getActiveEmployeeId();
   return db.sessions
     .filter(
       (session) =>
-        session.startedAt < endedAt && (session.endedAt ?? Infinity) > startedAt,
+        session.employeeId === employeeId &&
+        session.startedAt < endedAt &&
+        (session.endedAt ?? Infinity) > startedAt,
     )
     .first();
-}
-
-/**
- * Add a single imported work session.
- * Similar to `addManualSession` but sets `source: 'import'` and omits the
- * future-time check (imported sessions are historical).
- */
-export async function addImportedSession(
-  startedAt: number,
-  endedAt: number,
-): Promise<number> {
-  await ensureDbOpen();
-  return db.transaction('rw', [db.sessions, db.leaves], async () => {
-    assertValidImportInterval(startedAt, endedAt);
-    await assertNoOverlap(startedAt, endedAt);
-    await assertNoLeaveOnDate(startedAt);
-    const id = await db.sessions.add({ startedAt, endedAt, source: 'import' });
-    return id as number;
-  });
 }
 
 export interface BulkImportResult {
@@ -141,10 +102,24 @@ export async function bulkAddImportedSessions(
           continue;
         }
 
-        // Check overlap
+        if (startedAt > Date.now()) {
+          skipped++;
+          errors.push(`تم تخطي جلسة في المستقبل (${cairoDateKey(startedAt)})`);
+          continue;
+        }
+        if (endedAt - startedAt > MAX_SESSION_MS) {
+          skipped++;
+          errors.push(`تم تخطي جلسة أطول من 16 ساعة (${cairoDateKey(startedAt)})`);
+          continue;
+        }
+
+        // Check overlap (same employee only)
         const overlap = await db.sessions
           .filter(
-            (s) => s.startedAt < endedAt && (s.endedAt ?? Infinity) > startedAt,
+            (s) =>
+              s.employeeId === getActiveEmployeeId() &&
+              s.startedAt < endedAt &&
+              (s.endedAt ?? Infinity) > startedAt,
           )
           .first();
         if (overlap) {
@@ -154,7 +129,10 @@ export async function bulkAddImportedSessions(
         }
 
         // Check leave
-        const leave = await db.leaves.where('date').equals(cairoDateKey(startedAt)).first();
+        const leave = await db.leaves
+    .where('[employeeId+date]')
+    .equals([getActiveEmployeeId(), cairoDateKey(startedAt)])
+    .first();
         if (leave) {
           skipped++;
           errors.push(
@@ -163,7 +141,7 @@ export async function bulkAddImportedSessions(
           continue;
         }
 
-        await db.sessions.add({ startedAt, endedAt, source: 'import' });
+        await db.sessions.add({ employeeId: getActiveEmployeeId(), startedAt, endedAt, source: 'import' });
         added++;
       } catch (err) {
         skipped++;

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Clock, Play, Settings, Square } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, Clock, Play, Settings, Square } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui';
 import { useToast } from '@/components/Toast';
 import { useLedger } from '@/hooks/useLedger';
@@ -22,6 +22,8 @@ import { SessionSummarySheet, type SessionSummary } from '@/features/home/Sessio
 import { EditSessionSheet } from '@/features/log/EditSessionSheet';
 import { AttendanceImportCard } from '@/features/home/AttendanceImportCard';
 import { AttendanceImportSheet } from '@/features/import/AttendanceImportSheet';
+import { exportBackupFile, getLastBackupTimestamp } from '@/lib/backup';
+import { checkStorageStatus } from '@/lib/storage';
 import {
   useActiveEmployeeFeatures,
   dismissImportCard,
@@ -42,6 +44,46 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
   const [importOpen, setImportOpen] = useState(false);
 
   const { employee, isImportEnabled, isDismissed } = useActiveEmployeeFeatures();
+  const [dataRisk, setDataRisk] = useState<string | null>(null);
+  const [backingUp, setBackingUp] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const status = await checkStorageStatus();
+      const lastBackup = getLastBackupTimestamp();
+      const backupOld =
+        lastBackup === null || Date.now() - lastBackup > 14 * 24 * 60 * 60 * 1000;
+      if (cancelled) return;
+      if (status.supported && !status.persisted && backupOld) {
+        setDataRisk('بياناتك على الجهاز ده بس والتخزين مش محمي، ومفيش نسخة احتياطية حديثة. خدي نسخة دلوقتي عشان متضيعش.');
+      } else if (backupOld) {
+        setDataRisk(
+          lastBackup === null
+            ? 'لسه معملتيش نسخة احتياطية خالص وبياناتك على الجهاز ده بس.'
+            : 'فات أكتر من أسبوعين على آخر نسخة احتياطية.',
+        );
+      } else if (status.supported && !status.persisted) {
+        setDataRisk('المتصفح رفض التخزين الدائم، فالنسخة الاحتياطية مهمة عشان بياناتك متضيعش.');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleBackupNow() {
+    setBackingUp(true);
+    try {
+      await exportBackupFile();
+      setDataRisk(null);
+      toast('نزلنا النسخة الاحتياطية تمام');
+    } catch (error) {
+      toast(getErrorMessage(error), 'error');
+    } finally {
+      setBackingUp(false);
+    }
+  }
 
   const todayKey = cairoDateKey(now);
   const payrollKey = payrollKeyForTimestamp(now);
@@ -144,6 +186,23 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
       </header>
 
       <div className="mt-6 space-y-4">
+        {dataRisk && (
+          <div className="rounded-2xl border border-warning-100 bg-warning-50 p-4 text-sm leading-relaxed text-warning-700">
+            <p className="flex items-start gap-2">
+              <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+              <span>{dataRisk}</span>
+            </p>
+            <Button
+              variant="secondary"
+              block
+              className="mt-3 h-11 text-sm"
+              disabled={backingUp}
+              onClick={handleBackupNow}
+            >
+              {backingUp ? 'جاري التصدير...' : 'خدي نسخة احتياطية دلوقتي'}
+            </Button>
+          </div>
+        )}
         {/* Pending Attendance Import Card (shown only for eligible employee with missing records) */}
         {showImportCard && (
           <AttendanceImportCard

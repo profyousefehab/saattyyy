@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
-import {
-  db,
-  type EmployeeFeaturesRecord,
-  type ImportHistoryRecord,
-} from '@/lib/db';
+import { db, type ImportHistoryRecord } from '@/lib/db';
+import { normalizeArabic } from '@/lib/attendance-parser';
 import type { LedgerData } from '@/lib/calculations';
 import { addDaysToDateKey, cairoDateKey, payrollCycleRange } from '@/lib/time';
 
 export interface EmployeeProfile {
   id: string;
   name: string;
+  /** Attendance-system code, when known. Compared before name on import. */
+  code?: string;
 }
 
 export const KNOWN_EMPLOYEES: EmployeeProfile[] = [
@@ -227,5 +226,53 @@ export function useActiveEmployeeFeatures() {
     isDismissed,
     loading,
     refresh,
+  };
+}
+
+export type SheetIdentityCheck =
+  | { status: 'match' }
+  | { status: 'mismatch'; message: string }
+  | { status: 'unknown'; message: string };
+
+/**
+ * Verify an attendance sheet belongs to the active employee.
+ * Code is compared first when both sides have one; otherwise the sheet
+ * name must contain (or be contained in) the active employee's name,
+ * so a full name like "مريم حسام الدين" matches profile "مريم" while a
+ * colleague's sheet is blocked. No name/code at all needs confirmation.
+ */
+export function verifySheetIdentity(
+  sheet: { employeeName?: string; employeeCode?: string },
+  employee: EmployeeProfile,
+): SheetIdentityCheck {
+  const sheetCode = sheet.employeeCode?.trim();
+  const sheetName = sheet.employeeName?.trim();
+  if (sheetCode && employee.code) {
+    if (sheetCode === employee.code) return { status: 'match' };
+    return {
+      status: 'mismatch',
+      message: `الكشف ده بتاع موظف تاني (كود ${sheetCode}${sheetName ? ` - ${sheetName}` : ''}) والموظف الحالي ${employee.name} (كود ${employee.code}). الاستيراد اتوقف.`,
+    };
+  }
+  if (sheetName) {
+    const sheetNorm = normalizeArabic(sheetName);
+    const empNorm = normalizeArabic(employee.name);
+    if (sheetNorm.includes(empNorm) || empNorm.includes(sheetNorm)) {
+      return { status: 'match' };
+    }
+    return {
+      status: 'mismatch',
+      message: `الكشف ده باسم "${sheetName}"${sheetCode ? ` (كود ${sheetCode})` : ''} والموظف الحالي ${employee.name}. الاستيراد اتوقف عشان ميتحسبش لحد تاني.`,
+    };
+  }
+  if (sheetCode && !employee.code) {
+    return {
+      status: 'unknown',
+      message: `الكشف فيه كود موظف (${sheetCode}) بس من غير اسم، ومفيش كود مسجل لـ ${employee.name} عشان نقارن. متأكدة إن الكشف ده بتاعك؟`,
+    };
+  }
+  return {
+    status: 'unknown',
+    message: `الكشف مفيهوش اسم ولا كود موظف. متأكدة إنه بتاع ${employee.name}؟`,
   };
 }

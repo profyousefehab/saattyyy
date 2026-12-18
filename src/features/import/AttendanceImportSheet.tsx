@@ -19,9 +19,19 @@ import { useToast } from '@/components/Toast';
 import { formatDuration } from '@/lib/format';
 import { cairoDateKey } from '@/lib/time';
 import { getErrorMessage } from '@/lib/errors';
-import { parseAttendanceFile, type ParsedAttendanceRow, type ParseResult } from '@/lib/attendance-parser';
+import {
+  parseAttendanceFile,
+  parseDurationMinutes,
+  type ParsedAttendanceRow,
+  type ParseResult,
+} from '@/lib/attendance-parser';
 import { checkSessionOverlap, bulkAddImportedSessions, computeSessionInterval } from '@/lib/import-repository';
-import { addImportHistoryRecord, getActiveEmployeeId } from '@/lib/employee-features';
+import {
+  addImportHistoryRecord,
+  getActiveEmployee,
+  getActiveEmployeeId,
+  verifySheetIdentity,
+} from '@/lib/employee-features';
 import { ImportHistorySheet } from '@/features/import/ImportHistorySheet';
 import type { WorkSession } from '@/lib/db';
 
@@ -44,7 +54,7 @@ interface AttendanceImportSheetProps {
   onClose: () => void;
 }
 
-const ACCEPTED_TYPES = '.xlsx,.xls,.csv,.png,.jpg,.jpeg,.pdf';
+const ACCEPTED_TYPES = '.xlsx,.csv,.png,.jpg,.jpeg,.pdf';
 
 function effectiveDate(row: PreviewRow): string {
   return row.editedDate ?? row.date;
@@ -123,23 +133,54 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [identityWarning, setIdentityWarning] = useState<string | null>(null);
+  const [identityConfirmed, setIdentityConfirmed] = useState(false);
+  const [skippedSummary, setSkippedSummary] = useState<string[]>([]);
 
   const activeEmployeeId = getActiveEmployeeId();
 
   /* ---- Duplicate detection ---- */
   const checkDuplicates = useCallback(async (previewRows: PreviewRow[]): Promise<PreviewRow[]> => {
+    const seenIntervals: Array<{ start: number; end: number }> = [];
+    const withIntraFile = previewRows.map((row) => {
+      const interval = computeSessionInterval(
+        effectiveDate(row),
+        effectiveCheckIn(row),
+        effectiveCheckOut(row),
+        row.checkOutDate,
+      );
+      if (!interval) return row;
+      const dupInFile = seenIntervals.some(
+        (seen) => interval.startedAt < seen.end && interval.endedAt > seen.start,
+      );
+      if (!dupInFile) seenIntervals.push({ start: interval.startedAt, end: interval.endedAt });
+      const extraWarnings = [...(row.warnings ?? [])];
+      if (interval.startedAt > Date.now()) extraWarnings.push('التاريخ ده في المستقبل');
+      if (interval.durationMs > 16 * 60 * 60 * 1000) extraWarnings.push('المدة أكتر من 16 ساعة');
+      const sheetMinutes = parseDurationMinutes(row.workedDuration);
+      if (sheetMinutes !== null && Math.abs(sheetMinutes - interval.durationMs / 60000) > 30) {
+        extraWarnings.push('المدة المحسوبة مختلفة عن مدة العمل في الكشف');
+      }
+      return {
+        ...row,
+        warnings: [...new Set(extraWarnings)],
+        isDuplicate: dupInFile,
+        selected: dupInFile ? false : row.selected,
+      };
+    });
     const checked = await Promise.all(
-      previewRows.map(async (row) => {
+      withIntraFile.map(async (row) => {
         const date = effectiveDate(row);
         const cin = effectiveCheckIn(row);
         const cout = effectiveCheckOut(row);
         if (!date || !cin || !cout) {
           return { ...row, isDuplicate: false, duplicateSession: undefined };
         }
-        const interval = computeSessionInterval(date, cin, cout);
+        const interval = computeSessionInterval(date, cin, cout, row.checkOutDate);
         if (!interval) {
-          return { ...row, isDuplicate: false, duplicateSession: undefined };
+          return { ...row, isDuplicate: row.isDuplicate, duplicateSession: undefined };
         }
+        if (row.isDuplicate) return row;
         const overlap = await checkSessionOverlap(interval.startedAt, interval.endedAt);
         return {
           ...row,
@@ -193,6 +234,14 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
           });
         }
 
+        const identity = verifySheetIdentity(result, getActiveEmployee());
+        setIdentityConfirmed(identity.status === 'match');
+        setIdentityWarning(identity.status === 'match' ? null : identity.message);
+        if (identity.status === 'mismatch') {
+          setError(identity.message);
+          setStage('upload');
+          return;
+        }
         const withDuplicates = await checkDuplicates(initialRows);
         setRows(withDuplicates);
         setParseWarnings(result.parseWarnings ?? []);
@@ -272,7 +321,12 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
     const date = effectiveDate(r);
     const cin = effectiveCheckIn(r);
     const cout = effectiveCheckOut(r);
-    return computeSessionInterval(date, cin, cout) !== null;
+    const interval = computeSessionInterval(date, cin, cout, r.checkOutDate);
+    return (
+      interval !== null &&
+      interval.startedAt <= Date.now() &&
+      interval.durationMs <= 16 * 60 * 60 * 1000
+    );
   });
 
   const selectedCount = validSelectedRows.length;
@@ -283,6 +337,10 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
   /* ---- Confirm & Save ---- */
   const handleConfirm = async () => {
     if (selectedCount === 0) return;
+    if (identityWarning && !identityConfirmed) {
+      setError('أكدي الأول إن الكشف ده بتاعك قبل الحفظ');
+      return;
+    }
     setStage('saving');
     setError(null);
 
@@ -292,6 +350,7 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
           effectiveDate(r),
           effectiveCheckIn(r),
           effectiveCheckOut(r),
+          r.checkOutDate,
         )!;
         return {
           startedAt: interval.startedAt,
@@ -312,9 +371,13 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
         status: result.added === 0 ? 'failed' : result.skipped > 0 ? 'partial' : 'success',
       });
 
-      if (result.added > 0) {
+      setSkippedSummary(result.errors);
+      if (result.added > 0 && result.skipped === 0) {
         toast(`تمت إضافة ${result.added} يوم شغل بنجاح إلى سجلك`);
         onClose();
+      } else if (result.added > 0) {
+        toast(`تمت إضافة ${result.added} يوم، واتخطى ${result.skipped} — راجعي الأسباب تحت`);
+        setStage('preview');
       } else {
         setError('لم تتم إضافة أي سجلات، يرجى مراجعة التكرارات أو التعارضات.');
         setStage('preview');
@@ -368,7 +431,7 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
               <Upload size={28} strokeWidth={1.75} />
             </span>
             <span className="text-sm font-semibold text-ink">اضغطي هنا لاختيار الملف أو اسحبيه</span>
-            <span className="text-xs text-ink-muted">الملفات المدعومة: Excel (.xlsx, .xls)، CSV (.csv)، صور (.png, .jpg)، PDF</span>
+            <span className="text-xs text-ink-muted">الملفات المدعومة: Excel (.xlsx)، CSV (.csv)، صور (.png, .jpg)، PDF</span>
           </div>
 
           <input
@@ -475,7 +538,7 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
               const dateVal = effectiveDate(row);
               const cinVal = effectiveCheckIn(row);
               const coutVal = effectiveCheckOut(row);
-              const interval = computeSessionInterval(dateVal, cinVal, coutVal);
+              const interval = computeSessionInterval(dateVal, cinVal, coutVal, row.checkOutDate);
 
               return (
                 <div
@@ -598,6 +661,32 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
             <Plus size={16} />
             إضافة يوم عمل يدوياً للكشف
           </Button>
+
+          {identityWarning && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-800">
+              <p>{identityWarning}</p>
+              <label className="mt-2 flex items-center gap-2 font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={identityConfirmed}
+                  onChange={(e) => setIdentityConfirmed(e.target.checked)}
+                  className="size-4 rounded border-line accent-primary-600"
+                />
+                أيوه، الكشف ده بتاعي
+              </label>
+            </div>
+          )}
+
+          {skippedSummary.length > 0 && (
+            <div className="rounded-2xl border border-error-100 bg-error-50 p-3.5 text-xs leading-relaxed text-error-700">
+              <p className="font-semibold">سجلات اتخطت:</p>
+              <ul className="mt-1 space-y-1">
+                {skippedSummary.map((reason, i) => (
+                  <li key={i}>• {reason}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <FormError message={error} />
 

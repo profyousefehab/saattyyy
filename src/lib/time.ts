@@ -85,6 +85,15 @@ export function addDaysToDateKey(dateKey: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** True only for real calendar dates in YYYY-MM-DD form (rejects 2026-99-99, 2026-02-31). */
+export function isRealDateKey(dateKey: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return false;
+  const [, y, m, d] = match.map(Number) as unknown as [string, number, number, number];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
 export function shiftMonthKey(monthKey: string, delta: number): string {
   const [year, month] = monthKey.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1 + delta, 1));
@@ -97,21 +106,20 @@ export function shiftMonthKey(monthKey: string, delta: number): string {
 
 /**
  * A payroll cycle is identified by the month in which payday falls.
- * The cycle for "November 2026" runs from October 25 → November 24.
+ * The cycle for "November 2026" runs from October 26 → November 25,
+ * and payday is November 25. Work on the 25th belongs to that same
+ * month's salary (decided by Yousef, 2026-12-17).
  * Key format: "YYYY-MM" (same as monthKey but semantically the payday month).
- *
- * PAYROLL_CYCLE_START_DAY = 25
- *  - Day 25 of (month - 1) is the first day of the cycle.
- *  - Day 24 of (month)     is the last day of the cycle.
  */
-const PAYROLL_CYCLE_START_DAY = 25;
+const PAYROLL_CYCLE_START_DAY = 26;
+const PAYROLL_CYCLE_END_DAY = 25;
 
 export interface PayrollCycleRange {
   /** Payroll key in "YYYY-MM" format (payday month) */
   payrollKey: string;
-  /** First date in the cycle, e.g. "2026-10-25" for the Nov 2026 payroll */
+  /** First date in the cycle, e.g. "2026-10-26" for the Nov 2026 payroll */
   startDateKey: string;
-  /** Last date in the cycle, e.g. "2026-11-24" for the Nov 2026 payroll */
+  /** Last date in the cycle, e.g. "2026-11-25" for the Nov 2026 payroll */
   endDateKey: string;
   /** Payday date, e.g. "2026-11-25" */
   paydayDateKey: string;
@@ -122,8 +130,9 @@ export interface PayrollCycleRange {
  * Returns a payroll key in "YYYY-MM" format representing the payday month.
  *
  * Logic:
- *  - Day >= 25 → belongs to NEXT month's payroll cycle.
- *  - Day <= 24 → belongs to THIS month's payroll cycle.
+ *  - Day >= 26 → belongs to NEXT month's payroll cycle.
+ *  - Day <= 25 → belongs to THIS month's payroll cycle (the 25th itself
+ *    is the last working day of this month's salary).
  */
 export function payrollKeyForDate(dateKey: string): string {
   const [year, month, day] = dateKey.split('-').map(Number);
@@ -149,13 +158,13 @@ export function payrollKeyForTimestamp(timestamp: number): string {
  */
 export function payrollCycleRange(payrollKey: string): PayrollCycleRange {
   const [year, month] = payrollKey.split('-').map(Number);
-  // Start: 25th of previous month
+  // Start: 26th of previous month
   const prevMonth = new Date(Date.UTC(year, month - 2, PAYROLL_CYCLE_START_DAY));
   const startDateKey = `${prevMonth.getUTCFullYear()}-${pad2(prevMonth.getUTCMonth() + 1)}-${pad2(prevMonth.getUTCDate())}`;
-  // End: 24th of this month
-  const endDateKey = `${year}-${pad2(month)}-24`;
+  // End: 25th of this month (last working day of the cycle)
+  const endDateKey = `${year}-${pad2(month)}-${pad2(PAYROLL_CYCLE_END_DAY)}`;
   // Payday: 25th of this month
-  const paydayDateKey = `${year}-${pad2(month)}-${pad2(PAYROLL_CYCLE_START_DAY)}`;
+  const paydayDateKey = `${year}-${pad2(month)}-${pad2(PAYROLL_CYCLE_END_DAY)}`;
 
   return { payrollKey, startDateKey, endDateKey, paydayDateKey };
 }
@@ -179,7 +188,7 @@ export function isDateInPayrollCycle(dateKey: string, payrollKey: string): boole
  * Format a payroll cycle label for display.
  * Returns an object with:
  *  - title: "قبض نوفمبر ٢٠٢٦"
- *  - subtitle: "من ٢٥ أكتوبر إلى ٢٤ نوفمبر"
+ *  - subtitle: "من ٢٦ أكتوبر إلى ٢٥ نوفمبر"
  *  - payday: "موعد القبض: ٢٥ نوفمبر"
  *  - monthLabel: "نوفمبر ٢٠٢٦"
  */
@@ -191,7 +200,6 @@ export function formatPayrollLabels(payrollKey: string): {
 } {
   const range = payrollCycleRange(payrollKey);
   const paydayMonth = new Date(`${payrollKey}-15T12:00:00Z`);
-  const monthLabel = monthLabelFormatter.format(paydayMonth);
   const monthName = monthNameFormatter.format(paydayMonth);
 
   const startDate = new Date(`${range.startDateKey}T12:00:00Z`);

@@ -17,7 +17,7 @@ import {
   type LedgerData,
 } from '../src/lib/calculations';
 import { wallTimeToMs, cairoDateKey, payrollKeyForDate } from '../src/lib/time';
-import type { RateRecord, WorkSession, LeaveRecord, Settings } from '../src/lib/db';
+import type { RateRecord, WorkSession, Settings } from '../src/lib/db';
 
 function assert(condition: boolean, message: string) {
   if (!condition) {
@@ -74,7 +74,8 @@ assert(normalizeDate('25/10/2026') === '2026-10-25', 'DD/MM/YYYY parsing');
 // Arabic numerals: ٢٠٢٦/١١/٠٥
 assert(normalizeDate('٢٠٢٦/١١/٠٥') === '2026-11-05', 'Arabic numeral date parsing');
 // Excel serial date 46332 -> ~2026-11
-assert(normalizeDate('46332') !== null, 'Excel serial date parsing');
+assert(normalizeDate('45658') === '2025-01-01', 'Excel serial 45658 = 2025-01-01');
+assert(normalizeDate('44927') === '2023-01-01', 'Excel serial 44927 = 2023-01-01');
 
 // Standard 24h times
 assert(normalizeTime('08:30') === '08:30', '24h HH:MM parsing');
@@ -91,7 +92,7 @@ assert(normalizeTime('٠٦:١٥ م') === '18:15', 'Arabic 12h م parsing');
 // ---------------------------------------------------------------------------
 console.log('\n--- Test E: Preview safety (No DB writes before explicit confirm) ---');
 // Preview rows are kept in React state only, bulkAddImportedSessions is only called in handleConfirm
-let dbSessionCount = 0;
+const dbSessionCount = 0;
 const previewRows = [
   { date: '2026-11-02', checkIn: '09:00', checkOut: '17:00' },
   { date: '2026-11-03', checkIn: '08:30', checkOut: '16:30' },
@@ -152,20 +153,21 @@ assert(safeOverlap === false, 'Non-overlapping candidate session has no collisio
 console.log('\n--- Test H: Payroll cycle assignment for imported sessions ---');
 // Session on 2026-10-24 belongs to 2026-10 payroll
 assert(payrollKeyForDate('2026-10-24') === '2026-10', 'Session on Oct 24 belongs to Oct payroll');
-// Session on 2026-10-25 belongs to 2026-11 payroll
-assert(payrollKeyForDate('2026-10-25') === '2026-11', 'Session on Oct 25 belongs to Nov payroll');
+// Session on 2026-10-25 belongs to 2026-10 payroll (25th = last day)
+assert(payrollKeyForDate('2026-10-25') === '2026-10', 'Session on Oct 25 belongs to Oct payroll');
+assert(payrollKeyForDate('2026-10-26') === '2026-11', 'Session on Oct 26 belongs to Nov payroll');
 // Session on 2026-11-24 belongs to 2026-11 payroll
 assert(payrollKeyForDate('2026-11-24') === '2026-11', 'Session on Nov 24 belongs to Nov payroll');
-// Session on 2026-11-25 belongs to 2026-12 payroll
-assert(payrollKeyForDate('2026-11-25') === '2026-12', 'Session on Nov 25 belongs to Dec payroll');
+// Session on 2026-11-25 belongs to 2026-11 payroll
+assert(payrollKeyForDate('2026-11-25') === '2026-11', 'Session on Nov 25 belongs to Nov payroll');
 
 // ---------------------------------------------------------------------------
 // Test I: Imported earnings use the existing hourly-rate calculation
 // ---------------------------------------------------------------------------
 console.log('\n--- Test I: Hourly-rate earnings calculation ---');
 const testRates: RateRecord[] = [
-  { id: 1, effectiveFrom: 0, piastresPerHour: 2000, note: 'Base rate: 20 EGP/hr' },
-  { id: 2, effectiveFrom: wallTimeToMs('2026-11-01', 0, 0), piastresPerHour: 3000, note: 'New rate: 30 EGP/hr' },
+  { id: 1, employeeId: 'mariam', effectiveFrom: 0, piastresPerHour: 2000, note: 'Base rate: 20 EGP/hr' },
+  { id: 2, employeeId: 'mariam', effectiveFrom: wallTimeToMs('2026-11-01', 0, 0), piastresPerHour: 3000, note: 'New rate: 30 EGP/hr' },
 ];
 
 // Imported session before rate change (Oct 28, 8 hours @ 20 EGP/hr)
@@ -253,7 +255,6 @@ import {
   getImportHistory,
 } from '../src/lib/employee-features';
 import {
-  addImportedSession,
   bulkAddImportedSessions,
   checkSessionOverlap,
 } from '../src/lib/import-repository';
@@ -311,7 +312,7 @@ assert(youssefHistory.length === 0, 'getImportHistory returns 0 records for يو
 // Add manual session first
 const manualStart = wallTimeToMs('2026-11-10', 9, 0);
 const manualEnd = wallTimeToMs('2026-11-10', 17, 0);
-await db.sessions.add({ startedAt: manualStart, endedAt: manualEnd, source: 'manual' });
+await db.sessions.add({ employeeId: 'mariam', startedAt: manualStart, endedAt: manualEnd, source: 'manual' });
 
 // Check overlap
 const overlapDetected = await checkSessionOverlap(

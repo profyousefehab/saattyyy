@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 
 export interface WorkSession {
   id?: number;
+  employeeId: string;
   startedAt: number;
   endedAt: number | null;
   source?: 'manual' | 'import';
@@ -9,6 +10,7 @@ export interface WorkSession {
 
 export interface RateRecord {
   id?: number;
+  employeeId: string;
   effectiveFrom: number;
   piastresPerHour: number;
   note: string;
@@ -16,6 +18,7 @@ export interface RateRecord {
 
 export interface LeaveRecord {
   id?: number;
+  employeeId: string;
   date: string;
 }
 
@@ -23,8 +26,15 @@ export type SettingKey = 'dailyTargetMinutes' | 'plannedWorkdays' | 'leaveAllowa
 export type Settings = Record<SettingKey, number>;
 
 export interface SettingRecord {
-  key: SettingKey;
+  /** Composite storage key: `${employeeId}:${settingKey}` */
+  key: string;
+  employeeId: string;
+  settingKey: SettingKey;
   value: number;
+}
+
+export function settingStorageKey(employeeId: string, settingKey: SettingKey): string {
+  return `${employeeId}:${settingKey}`;
 }
 
 export interface EmployeeFeaturesRecord {
@@ -60,7 +70,7 @@ class SaatyDatabase extends Dexie {
   sessions!: Table<WorkSession, number>;
   rates!: Table<RateRecord, number>;
   leaves!: Table<LeaveRecord, number>;
-  settings!: Table<SettingRecord, SettingKey>;
+  settings!: Table<SettingRecord, string>;
   employeeFeatures!: Table<EmployeeFeaturesRecord, string>;
   importHistory!: Table<ImportHistoryRecord, number>;
   importDismissals!: Table<ImportDismissalRecord, string>;
@@ -105,16 +115,61 @@ class SaatyDatabase extends Dexie {
         }
       });
 
+    this.version(3)
+      .stores({
+        sessions: '++id, employeeId, startedAt, [employeeId+startedAt]',
+        rates: '++id, employeeId, effectiveFrom, [employeeId+effectiveFrom]',
+        leaves: '++id, employeeId, date, [employeeId+date]',
+        settings: 'key, employeeId',
+        employeeFeatures: '&employeeId',
+        importHistory: '++id, employeeId, importedAt',
+        importDismissals: '&employeeId',
+      })
+      .upgrade(async (tx) => {
+        // Existing data predates per-employee separation. Assign it to the
+        // employee who was active on this device (falling back to the
+        // original default, mariam) so nothing is lost or reassigned
+        // silently to someone else.
+        let ownerId = 'mariam';
+        try {
+          ownerId = localStorage.getItem('saatty_active_employee_id') || ownerId;
+        } catch {
+          // localStorage unavailable (tests) — keep default owner.
+        }
+        for (const tableName of ['sessions', 'rates', 'leaves'] as const) {
+          await tx
+            .table(tableName)
+            .toCollection()
+            .modify((row: Record<string, unknown>) => {
+              if (!row.employeeId) row.employeeId = ownerId;
+            });
+        }
+        const settingsTable = tx.table<SettingRecord, string>('settings');
+        const oldSettings = await settingsTable.toArray();
+        await settingsTable.clear();
+        for (const row of oldSettings as unknown as Array<{ key: SettingKey; value: number }>) {
+          await settingsTable.add({
+            key: settingStorageKey(ownerId, row.key),
+            employeeId: ownerId,
+            settingKey: row.key,
+            value: row.value,
+          });
+        }
+      });
+
     this.on('populate', async (tx) => {
       await tx.table<RateRecord, number>('rates').add({
+        employeeId: 'mariam',
         effectiveFrom: 0,
         piastresPerHour: DEFAULT_PIASTRES_PER_HOUR,
         note: 'السعر الأساسي',
       });
-      await tx.table<SettingRecord, SettingKey>('settings').bulkAdd(
-        (Object.keys(DEFAULT_SETTINGS) as SettingKey[]).map((key) => ({
-          key,
-          value: DEFAULT_SETTINGS[key],
+      await tx.table<SettingRecord, string>('settings').bulkAdd(
+        (Object.keys(DEFAULT_SETTINGS) as SettingKey[]).map((settingKey) => ({
+          key: settingStorageKey('mariam', settingKey),
+          employeeId: 'mariam',
+          settingKey,
+          value: DEFAULT_SETTINGS[settingKey],
         })),
       );
       await tx.table<EmployeeFeaturesRecord, string>('employeeFeatures').bulkAdd([
