@@ -228,7 +228,7 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
             checkIn: '09:00',
             checkOut: '17:00',
             confidence: 'medium',
-            warnings: ['أدخل مواعيد اليوم من الكشف المرفوع'],
+            warnings: ['دخّلي مواعيد اليوم من الكشف المرفوع'],
             selected: true,
             isDuplicate: false,
           });
@@ -379,7 +379,7 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
         toast(`تمت إضافة ${result.added} يوم، واتخطى ${result.skipped} — راجعي الأسباب تحت`);
         setStage('preview');
       } else {
-        setError('لم تتم إضافة أي سجلات، يرجى مراجعة التكرارات أو التعارضات.');
+        setError('ما اتضافتش أي سجلات، راجعي التكرارات أو التعارضات.');
         setStage('preview');
       }
     } catch (caught) {
@@ -397,7 +397,7 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
       {/* Top action: Open history */}
       <div className="mb-3 flex items-center justify-between border-b border-line-soft pb-2 text-xs">
         <span className="text-ink-muted">
-          الموظف: <strong className="text-ink">{activeEmployeeId === 'mariam' ? 'مريم' : activeEmployeeId}</strong>
+          الموظفة: <strong className="text-ink">{activeEmployeeId === 'mariam' ? 'مريم' : activeEmployeeId}</strong>
         </span>
         <button
           type="button"
@@ -635,7 +635,7 @@ export function AttendanceImportSheet({ onClose }: AttendanceImportSheetProps) {
                       {/* Warnings or Duplicate conflict explanation */}
                       {row.isDuplicate && (
                         <p className="rounded-lg bg-error-50 p-2 text-xs leading-relaxed text-error-700">
-                          ⚠️ يتعارض هذا الموعد مع جلسة عمل مسجلة بالفعل. قم بتعديل التاريخ أو التوقيت لتفادي التكرار.
+                          ⚠️ يتعارض هذا الموعد مع جلسة عمل مسجلة بالفعل. عدّلي التاريخ أو التوقيت عشان تتفادي التكرار.
                         </p>
                       )}
                       {row.warnings && row.warnings.length > 0 && !row.isDuplicate && (

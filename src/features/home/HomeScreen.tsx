@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Clock, Play, Settings, Square } from 'lucide-react';
+import { AlertTriangle, Clock, Play, Settings, ShieldCheck, Sparkles, Square, X } from 'lucide-react';
 import { Button, IconButton } from '@/components/ui';
 import { useToast } from '@/components/Toast';
 import { useLedger } from '@/hooks/useLedger';
 import { useNow } from '@/hooks/useNow';
-import { cairoDateKey, formatDayLabel, formatPayrollLabels, getGreeting, payrollKeyForTimestamp } from '@/lib/time';
+import { cairoDateKey, formatDayLabel, formatPayrollLabels, payrollKeyForTimestamp } from '@/lib/time';
+import { getGreetingInfo } from '@/lib/greeting';
+import { Emoji } from '@/components/Emoji';
+import { Sheet } from '@/components/Sheet';
 import { endSession, startSession } from '@/lib/repository';
 import {
   findActiveSession,
@@ -20,15 +23,24 @@ import { StaleSessionCard } from '@/features/home/StaleSessionCard';
 import { TodayStats, LeaveBalance } from '@/features/home/TodayStats';
 import { SessionSummarySheet, type SessionSummary } from '@/features/home/SessionSummarySheet';
 import { EditSessionSheet } from '@/features/log/EditSessionSheet';
-import { AttendanceImportCard } from '@/features/home/AttendanceImportCard';
-import { AttendanceImportSheet } from '@/features/import/AttendanceImportSheet';
 import { exportBackupFile, getLastBackupTimestamp } from '@/lib/backup';
 import { checkStorageStatus } from '@/lib/storage';
 import {
-  useActiveEmployeeFeatures,
-  dismissImportCard,
-  getMissingAttendanceDays,
-} from '@/lib/employee-features';
+  backupReminderMessage,
+  readBackupDismissal,
+  saveBackupDismissal,
+  shouldShowBackupReminder,
+  type BackupReminder,
+} from '@/lib/backup-reminder';
+
+function initialReminder(): BackupReminder {
+  return backupReminderMessage({
+    lastBackup: getLastBackupTimestamp(),
+    storageSupported: false,
+    persisted: false,
+    now: Date.now(),
+  });
+}
 
 interface HomeScreenProps {
   onOpenSettings: () => void;
@@ -41,42 +53,64 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [editingActive, setEditingActive] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
-
-  const { employee, isImportEnabled, isDismissed } = useActiveEmployeeFeatures();
-  const [dataRisk, setDataRisk] = useState<string | null>(null);
+  const [wisdomOpen, setWisdomOpen] = useState(false);
+  // Backup reminder always shows on Home unless dismissed with the X;
+  // dismissal is remembered and it returns after a few days, or sooner
+  // if the risk gets worse (see lib/backup-reminder).
+  const [reminder, setReminder] = useState<BackupReminder>(initialReminder);
+  const [reminderDismissed, setReminderDismissed] = useState(
+    () =>
+      !shouldShowBackupReminder({
+        level: initialReminder().level,
+        dismissal: readBackupDismissal(),
+        now: Date.now(),
+      }),
+  );
   const [backingUp, setBackingUp] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const status = await checkStorageStatus();
-      const lastBackup = getLastBackupTimestamp();
-      const backupOld =
-        lastBackup === null || Date.now() - lastBackup > 14 * 24 * 60 * 60 * 1000;
       if (cancelled) return;
-      if (status.supported && !status.persisted && backupOld) {
-        setDataRisk('بياناتك على الجهاز ده بس والتخزين مش محمي، ومفيش نسخة احتياطية حديثة. خدي نسخة دلوقتي عشان متضيعش.');
-      } else if (backupOld) {
-        setDataRisk(
-          lastBackup === null
-            ? 'لسه معملتيش نسخة احتياطية خالص وبياناتك على الجهاز ده بس.'
-            : 'فات أكتر من أسبوعين على آخر نسخة احتياطية.',
-        );
-      } else if (status.supported && !status.persisted) {
-        setDataRisk('المتصفح رفض التخزين الدائم، فالنسخة الاحتياطية مهمة عشان بياناتك متضيعش.');
-      }
+      const next = backupReminderMessage({
+        lastBackup: getLastBackupTimestamp(),
+        storageSupported: status.supported,
+        persisted: status.persisted,
+        now: Date.now(),
+      });
+      setReminder(next);
+      setReminderDismissed(
+        !shouldShowBackupReminder({
+          level: next.level,
+          dismissal: readBackupDismissal(),
+          now: Date.now(),
+        }),
+      );
     })();
     return () => {
       cancelled = true;
     };
   }, []);
 
+  function handleDismissReminder() {
+    saveBackupDismissal({ at: Date.now(), level: reminder.level });
+    setReminderDismissed(true);
+  }
+
   async function handleBackupNow() {
     setBackingUp(true);
     try {
       await exportBackupFile();
-      setDataRisk(null);
+      const status = await checkStorageStatus();
+      setReminder(
+        backupReminderMessage({
+          lastBackup: getLastBackupTimestamp(),
+          storageSupported: status.supported,
+          persisted: status.persisted,
+          now: Date.now(),
+        }),
+      );
       toast('نزلنا النسخة الاحتياطية تمام');
     } catch (error) {
       toast(getErrorMessage(error), 'error');
@@ -85,8 +119,75 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
     }
   }
 
+  const backupReminder = !reminderDismissed ? (
+    <div
+      className={
+        reminder.isRisk
+          ? 'relative rounded-2xl border border-warning-100 bg-warning-50 p-4 text-sm leading-relaxed text-warning-700'
+          : 'relative rounded-2xl border border-primary-100 bg-primary-50 p-4 text-sm leading-relaxed text-primary-800'
+      }
+    >
+      <button
+        type="button"
+        aria-label="اقفلي تنبيه النسخة الاحتياطية"
+        title="اقفلي التنبيه"
+        onClick={handleDismissReminder}
+        className="absolute end-2 top-2 inline-flex size-8 items-center justify-center rounded-full transition hover:bg-black/5 active:scale-95"
+      >
+        <X size={16} strokeWidth={2} />
+      </button>
+      <p className="flex items-start gap-2 pe-8">
+        {reminder.isRisk ? (
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+        ) : (
+          <ShieldCheck size={18} className="mt-0.5 shrink-0" />
+        )}
+        <span>{reminder.message}</span>
+      </p>
+      <Button
+        variant="secondary"
+        block
+        className="mt-3 h-11 text-sm"
+        disabled={backingUp}
+        onClick={handleBackupNow}
+      >
+        {backingUp ? 'جاري التصدير...' : 'خدي نسخة احتياطية دلوقتي'}
+      </Button>
+    </div>
+  ) : null;
+
+
   const todayKey = cairoDateKey(now);
+  const greetingInfo = getGreetingInfo(now);
   const payrollKey = payrollKeyForTimestamp(now);
+
+  const greetingRow = (
+    <h1 className="mt-1 flex items-center gap-2 text-2xl font-semibold leading-tight text-ink">
+      <span>{greetingInfo.greeting}</span>
+      <Emoji symbol={greetingInfo.emoji} size={26} className="animate-float-soft" />
+      <button
+        type="button"
+        aria-label="افتحي حكمة اليوم"
+        title="حكمة اليوم"
+        onClick={() => setWisdomOpen(true)}
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-50 text-primary-700 transition hover:bg-primary-100 active:scale-95"
+      >
+        <Sparkles size={17} strokeWidth={2} />
+      </button>
+    </h1>
+  );
+
+  const wisdomPopup = wisdomOpen ? (
+    <Sheet title="حكمة اليوم" onClose={() => setWisdomOpen(false)}>
+      <div className="flex flex-col items-center px-2 py-4 text-center">
+        <Emoji symbol={greetingInfo.quoteEmoji} size={44} className="animate-float-soft" />
+        <p className="mt-4 text-xl font-semibold leading-relaxed text-ink">{greetingInfo.quote}</p>
+        <Button block className="mt-6 h-12" onClick={() => setWisdomOpen(false)}>
+          تمام، تسلمي
+        </Button>
+      </div>
+    </Sheet>
+  ) : null;
 
   if (!ledger) {
     return (
@@ -100,14 +201,16 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
               <span className="text-sm font-semibold text-primary-700">ساعاتي</span>
             </div>
             <p className="mt-5 text-sm text-ink-muted">{formatDayLabel(todayKey)}</p>
-            <h1 className="mt-1 text-2xl font-semibold leading-tight text-ink">{getGreeting(now)}</h1>
+            {greetingRow}
           </div>
           <IconButton label="الإعدادات" onClick={onOpenSettings} className="-me-2">
             <Settings size={22} strokeWidth={1.75} />
           </IconButton>
         </header>
 
+        {wisdomPopup}
         <div className="mt-6 space-y-4">
+          {backupReminder}
           <div className="h-44 rounded-[20px] bg-canvas-deep animate-pulse" />
           <div className="h-32 rounded-[20px] bg-canvas-deep animate-pulse" />
           <div className="h-14 rounded-2xl bg-canvas-deep animate-pulse" />
@@ -123,9 +226,6 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
   const monthPercent = month.targetPiastres > 0 ? (month.earningsPiastres / month.targetPiastres) * 100 : 0;
   const payrollLabels = formatPayrollLabels(payrollKey);
 
-  // Check if there are potentially missing attendance records in this cycle
-  const missingDays = getMissingAttendanceDays(ledger, payrollKey, now);
-  const showImportCard = isImportEnabled && !isDismissed && missingDays.length > 0;
 
   async function handleStart() {
     setBusy(true);
@@ -158,14 +258,6 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
     }
   }
 
-  async function handleDismissCard() {
-    try {
-      await dismissImportCard(employee.id);
-      toast('تم إخفاء البطاقة');
-    } catch (error) {
-      toast(getErrorMessage(error), 'error');
-    }
-  }
 
   return (
     <div className="px-5 pt-[calc(env(safe-area-inset-top)+20px)]">
@@ -178,40 +270,15 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
             <span className="text-sm font-semibold text-primary-700">ساعاتي</span>
           </div>
           <p className="mt-5 text-sm text-ink-muted">{formatDayLabel(todayKey)}</p>
-          <h1 className="mt-1 text-2xl font-semibold leading-tight text-ink">{getGreeting(now)}</h1>
+          {greetingRow}
         </div>
         <IconButton label="الإعدادات" onClick={onOpenSettings} className="-me-2">
           <Settings size={22} strokeWidth={1.75} />
         </IconButton>
       </header>
 
-      <div className="mt-6 space-y-4">
-        {dataRisk && (
-          <div className="rounded-2xl border border-warning-100 bg-warning-50 p-4 text-sm leading-relaxed text-warning-700">
-            <p className="flex items-start gap-2">
-              <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-              <span>{dataRisk}</span>
-            </p>
-            <Button
-              variant="secondary"
-              block
-              className="mt-3 h-11 text-sm"
-              disabled={backingUp}
-              onClick={handleBackupNow}
-            >
-              {backingUp ? 'جاري التصدير...' : 'خدي نسخة احتياطية دلوقتي'}
-            </Button>
-          </div>
-        )}
-        {/* Pending Attendance Import Card (shown only for eligible employee with missing records) */}
-        {showImportCard && (
-          <AttendanceImportCard
-            employeeName={employee.name}
-            onImport={() => setImportOpen(true)}
-            onDismiss={handleDismissCard}
-          />
-        )}
-
+      <div className="stagger mt-6 space-y-4">
+        {backupReminder}
         <MonthEarningsCard
           monthLabel={payrollLabels.title}
           periodSubtitle={payrollLabels.subtitle}
@@ -242,6 +309,7 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
         <LeaveBalance remaining={month.leaveRemaining} allowance={ledger.settings.leaveAllowance} />
       </div>
 
+      {wisdomPopup}
       <SessionSummarySheet summary={summary} onClose={() => setSummary(null)} />
       {editingActive && active && (
         <EditSessionSheet
@@ -249,9 +317,6 @@ export function HomeScreen({ onOpenSettings }: HomeScreenProps) {
           rates={ledger.rates}
           onClose={() => setEditingActive(false)}
         />
-      )}
-      {importOpen && (
-        <AttendanceImportSheet onClose={() => setImportOpen(false)} />
       )}
     </div>
   );

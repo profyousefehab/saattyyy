@@ -25,11 +25,17 @@ export function BottomNav({ active, onChange }: BottomNavProps) {
                 type="button"
                 onClick={() => onChange(id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex min-h-16 w-full flex-col items-center justify-center gap-1 text-xs font-medium transition ${
+                className={`flex min-h-16 w-full flex-col items-center justify-center gap-1 text-xs font-medium transition-colors duration-300 ${
                   isActive ? 'text-primary-700' : 'text-ink-muted hover:text-ink-soft'
                 }`}
               >
-                <Icon size={22} strokeWidth={isActive ? 2 : 1.75} />
+                <span
+                  className={`flex items-center justify-center rounded-full px-4 py-1 transition-all duration-300 ${
+                    isActive ? 'bg-primary-100 scale-105' : 'bg-transparent scale-100'
+                  }`}
+                >
+                  <Icon size={22} strokeWidth={isActive ? 2 : 1.75} />
+                </span>
                 {label}
               </button>
             </li>

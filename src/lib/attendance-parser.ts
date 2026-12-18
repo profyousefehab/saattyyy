@@ -282,7 +282,7 @@ export function parseTableGrid(
   }
 
   if (bestHeaderRow === -1 || (bestMapping.checkIn === undefined && bestMapping.date === undefined)) {
-    parseWarnings.push('لم يتم العثور على عناوين الأعمدة بشكل مؤكد (تأكد من وجود أعمدة الحضور والانصراف)');
+    parseWarnings.push('لم يتم العثور على عناوين الأعمدة بشكل مؤكد (اتأكدي من وجود أعمدة الحضور والانصراف)');
     return {
       rows: [],
       fileName,
@@ -520,7 +520,7 @@ export async function parsePdfFile(file: File): Promise<ParseResult> {
     fileName: file.name,
     fileType: 'pdf',
     parseWarnings: [
-      'تحليل ملفات PDF غير متاح بدون إنترنت. يرجى إدخال البيانات يدوياً أو رفع ملف Excel / CSV.',
+      'تحليل ملفات PDF غير متاح بدون إنترنت. دخّلي البيانات يدوياً أو ارفعي ملف Excel / CSV.',
     ],
   };
 }

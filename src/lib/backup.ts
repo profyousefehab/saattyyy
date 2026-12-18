@@ -310,7 +310,7 @@ export async function restoreBackup(
   const employeeId = getActiveEmployeeId();
   if (payload.employeeId && payload.employeeId !== employeeId) {
     throw new AppError(
-      `النسخة الاحتياطية دي بتاعة موظف تاني (${payload.employeeId}) والموظف الحالي ${getActiveEmployee().name}. بدّلي الموظف الأول لو عايزة تستعيديها.`,
+      `النسخة الاحتياطية دي بتاعة موظفة تانية (${payload.employeeId}) والموظفة الحالية ${getActiveEmployee().name}. بدّلي الموظفة الأول لو عايزة تستعيديها.`,
     );
   }
 

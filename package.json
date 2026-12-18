@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
-    "test": "npx tsx --tsconfig tsconfig.app.json tests/payroll.test.ts && npx tsx --tsconfig tsconfig.app.json tests/attendance-import.test.ts && npx tsx --tsconfig tsconfig.app.json tests/fixes.test.ts && npx tsx --tsconfig tsconfig.app.json tests/migration.test.ts && npx tsx --tsconfig tsconfig.app.json tests/actual-pay.test.ts"
+    "test": "npx tsx --tsconfig tsconfig.app.json tests/payroll.test.ts && npx tsx --tsconfig tsconfig.app.json tests/attendance-import.test.ts && npx tsx --tsconfig tsconfig.app.json tests/fixes.test.ts && npx tsx --tsconfig tsconfig.app.json tests/migration.test.ts && npx tsx --tsconfig tsconfig.app.json tests/actual-pay.test.ts && npx tsx --tsconfig tsconfig.app.json tests/greeting.test.ts && npx tsx --tsconfig tsconfig.app.json tests/backup-reminder.test.ts"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-arabic": "^5.3.0",

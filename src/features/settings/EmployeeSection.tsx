@@ -34,7 +34,7 @@ export function EmployeeSection() {
           : `تم تعطيل استيراد كشف الحضور لـ ${employee.name}`,
       );
     } catch {
-      toast('تعذر تحديث الصلاحية، حاول ثانية', 'error');
+      toast('تعذر تحديث الصلاحية، حاولي مرة تانية', 'error');
     } finally {
       setUpdating(false);
     }
@@ -55,12 +55,12 @@ export function EmployeeSection() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Users size={20} className="text-primary-700" />
-          <h2 className="text-base font-semibold text-ink">الملف الشخصي وصلاحيات الموظف</h2>
+          <h2 className="text-base font-semibold text-ink">الملف الشخصي وصلاحيات الموظفة</h2>
         </div>
       </div>
 
       <p className="text-xs leading-relaxed text-ink-muted">
-        اختر الموظف النشط لإدارة ميزة استيراد كشف الحضور الخاصة به بشكل مستقل.
+        اختاري الموظفة النشطة لإدارة ميزة استيراد كشف الحضور الخاصة بيها بشكل مستقل.
       </p>
 
       {/* Employee Selector Pills */}
@@ -81,7 +81,7 @@ export function EmployeeSection() {
               <UserCheck size={16} className={isSelected ? 'text-primary-700' : 'text-ink-muted'} />
               <span>{emp.name}</span>
               {emp.id === 'mariam' && (
-                <span className="text-[10px] font-normal text-primary-600">(الافتراضي)</span>
+                <span className="text-[10px] font-normal text-primary-600">(الافتراضية)</span>
               )}
             </button>
           );

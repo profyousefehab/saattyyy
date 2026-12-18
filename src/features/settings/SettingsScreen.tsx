@@ -24,7 +24,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
         <h1 className="text-2xl font-semibold text-ink">الإعدادات</h1>
       </header>
 
-      <div className="mt-6 space-y-4 pb-10">
+      <div className="stagger mt-6 space-y-4 pb-10">
         <EmployeeSection />
         <PlanningSection settings={ledger.settings} rates={ledger.rates} />
         <RateSection rates={ledger.rates} sessions={ledger.sessions} />

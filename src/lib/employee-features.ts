@@ -251,7 +251,7 @@ export function verifySheetIdentity(
     if (sheetCode === employee.code) return { status: 'match' };
     return {
       status: 'mismatch',
-      message: `الكشف ده بتاع موظف تاني (كود ${sheetCode}${sheetName ? ` - ${sheetName}` : ''}) والموظف الحالي ${employee.name} (كود ${employee.code}). الاستيراد اتوقف.`,
+      message: `الكشف ده بتاع موظفة تانية (كود ${sheetCode}${sheetName ? ` - ${sheetName}` : ''}) والموظفة الحالية ${employee.name} (كود ${employee.code}). الاستيراد اتوقف.`,
     };
   }
   if (sheetName) {
@@ -262,17 +262,17 @@ export function verifySheetIdentity(
     }
     return {
       status: 'mismatch',
-      message: `الكشف ده باسم "${sheetName}"${sheetCode ? ` (كود ${sheetCode})` : ''} والموظف الحالي ${employee.name}. الاستيراد اتوقف عشان ميتحسبش لحد تاني.`,
+      message: `الكشف ده باسم "${sheetName}"${sheetCode ? ` (كود ${sheetCode})` : ''} والموظفة الحالية ${employee.name}. الاستيراد اتوقف عشان ميتحسبش لحد تاني.`,
     };
   }
   if (sheetCode && !employee.code) {
     return {
       status: 'unknown',
-      message: `الكشف فيه كود موظف (${sheetCode}) بس من غير اسم، ومفيش كود مسجل لـ ${employee.name} عشان نقارن. متأكدة إن الكشف ده بتاعك؟`,
+      message: `الكشف فيه كود موظفة (${sheetCode}) بس من غير اسم، ومفيش كود مسجل لـ ${employee.name} عشان نقارن. متأكدة إن الكشف ده بتاعك؟`,
     };
   }
   return {
     status: 'unknown',
-    message: `الكشف مفيهوش اسم ولا كود موظف. متأكدة إنه بتاع ${employee.name}؟`,
+    message: `الكشف مفيهوش اسم ولا كود موظفة. متأكدة إنه بتاع ${employee.name}؟`,
   };
 }

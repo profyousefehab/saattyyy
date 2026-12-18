@@ -9,7 +9,7 @@ export function getErrorMessage(error: unknown): string {
     const err = error as { name?: string; message?: string };
     switch (err.name) {
       case 'QuotaExceededError':
-        return 'مساحة التخزين اتملت، فضي شوية مساحة على جهازك';
+        return 'مساحة التخزين اتملت، فضّي شوية مساحة على جهازك';
       case 'DatabaseClosedError':
         return 'قاعدة البيانات قفلت، اقفلي التطبيق وافتحيه تاني';
       case 'ConstraintError':

@@ -81,7 +81,7 @@ export function ReportsScreen() {
   }
 
   return (
-    <div className="px-5 pt-[calc(env(safe-area-inset-top)+20px)]">
+    <div className="stagger px-5 pt-[calc(env(safe-area-inset-top)+20px)]">
       <h1 className="text-2xl font-semibold text-ink">التقارير</h1>
 
       <div className="mt-5">

@@ -21,7 +21,7 @@ export default defineConfig({
       manifest: {
         name: 'ساعاتي',
         short_name: 'ساعاتي',
-        description: 'سجّل ساعات شغلك وأجرك وإجازاتك وتقاريرك الشهرية.',
+        description: 'سجّلي ساعات شغلك وأجرك وإجازاتك وتقاريرك الشهرية.',
         lang: 'ar',
         dir: 'rtl',
         start_url: '/',

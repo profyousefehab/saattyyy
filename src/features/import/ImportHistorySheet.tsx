@@ -47,7 +47,7 @@ export function ImportHistorySheet({ employeeId, onClose }: ImportHistorySheetPr
             </div>
             <p className="mt-3 text-sm font-medium text-ink">مفيش عمليات استيراد سابقة</p>
             <p className="mt-1 text-xs text-ink-muted">
-              أي كشف حضور تستورده هيتسجل هنا عشان تتابع اللي اتضاف.
+              أي كشف حضور تستورديه هيتسجل هنا عشان تتابعي اللي اتضاف.
             </p>
           </Card>
         ) : (

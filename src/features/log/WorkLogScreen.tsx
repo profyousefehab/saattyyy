@@ -101,7 +101,7 @@ export function WorkLogScreen() {
           مفيش أيام شغل مسجلة في الفترة دي لسه.
         </p>
       ) : (
-        <ul className="mt-5 space-y-3">
+        <ul className="stagger mt-5 space-y-3">
           {items.map((item) => (
             <li key={item.key}>
               {item.day ? (

@@ -27,9 +27,11 @@ function App() {
         </div>
         <main className="relative mx-auto min-h-dvh max-w-md pb-[calc(env(safe-area-inset-bottom)+96px)]">
           {settingsOpen ? (
-            <SettingsScreen onBack={() => setSettingsOpen(false)} />
+            <div key="settings" className="animate-page-in">
+              <SettingsScreen onBack={() => setSettingsOpen(false)} />
+            </div>
           ) : (
-            <div key={tab} className="animate-fade-in">
+            <div key={tab} className="animate-page-in">
               {tab === 'home' && <HomeScreen onOpenSettings={() => setSettingsOpen(true)} />}
               {tab === 'log' && <WorkLogScreen />}
               {tab === 'reports' && <ReportsScreen />}
