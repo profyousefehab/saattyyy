@@ -1,5 +1,7 @@
 import {
   db,
+  actualPayStorageKey,
+  isValidPayrollKey,
   settingStorageKey,
   DEFAULT_PIASTRES_PER_HOUR,
   type SettingRecord,
@@ -258,4 +260,29 @@ export function toSettings(rows: SettingRecord[], defaults: Settings): Settings 
     }
   }
   return settings;
+}
+
+/** Save (or overwrite) the actual salary received for a payroll month. */
+export async function saveActualPay(payrollKey: string, amountPiastres: number): Promise<void> {
+  await ensureDbOpen();
+  if (!isValidPayrollKey(payrollKey)) {
+    throw new AppError('شهر القبض غير صالح');
+  }
+  if (!Number.isInteger(amountPiastres) || amountPiastres < 0) {
+    throw new AppError('اكتبي مبلغ قبض مظبوط');
+  }
+  const employeeId = getActiveEmployeeId();
+  await db.actualPay.put({
+    key: actualPayStorageKey(employeeId, payrollKey),
+    employeeId,
+    payrollKey,
+    amountPiastres,
+    recordedAt: Date.now(),
+  });
+}
+
+/** Remove the recorded actual salary for a payroll month. */
+export async function deleteActualPay(payrollKey: string): Promise<void> {
+  await ensureDbOpen();
+  await db.actualPay.delete(actualPayStorageKey(getActiveEmployeeId(), payrollKey));
 }

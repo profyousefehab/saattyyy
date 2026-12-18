@@ -58,6 +58,29 @@ export interface ImportDismissalRecord {
   dismissedAt: number;
 }
 
+/** Actual salary received for one payroll month, entered by the user on payday. */
+export interface ActualPayRecord {
+  /** Composite storage key: `${employeeId}:${payrollKey}` */
+  key: string;
+  employeeId: string;
+  /** Payroll (payday) month, "YYYY-MM" — cycle runs 26th prev month to 25th. */
+  payrollKey: string;
+  amountPiastres: number;
+  recordedAt: number;
+}
+
+export function actualPayStorageKey(employeeId: string, payrollKey: string): string {
+  return `${employeeId}:${payrollKey}`;
+}
+
+/** True only for real payroll keys in YYYY-MM form with month 01-12. */
+export function isValidPayrollKey(payrollKey: string): boolean {
+  const match = /^(\d{4})-(\d{2})$/.exec(payrollKey);
+  if (!match) return false;
+  const month = Number(match[2]);
+  return month >= 1 && month <= 12;
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   dailyTargetMinutes: 420,
   plannedWorkdays: 26,
@@ -74,6 +97,7 @@ class SaatyDatabase extends Dexie {
   employeeFeatures!: Table<EmployeeFeaturesRecord, string>;
   importHistory!: Table<ImportHistoryRecord, number>;
   importDismissals!: Table<ImportDismissalRecord, string>;
+  actualPay!: Table<ActualPayRecord, string>;
 
   constructor() {
     super('saaty');
@@ -156,6 +180,17 @@ class SaatyDatabase extends Dexie {
           });
         }
       });
+
+    this.version(4).stores({
+      sessions: '++id, employeeId, startedAt, [employeeId+startedAt]',
+      rates: '++id, employeeId, effectiveFrom, [employeeId+effectiveFrom]',
+      leaves: '++id, employeeId, date, [employeeId+date]',
+      settings: 'key, employeeId',
+      employeeFeatures: '&employeeId',
+      importHistory: '++id, employeeId, importedAt',
+      importDismissals: '&employeeId',
+      actualPay: 'key, employeeId, [employeeId+payrollKey]',
+    });
 
     this.on('populate', async (tx) => {
       await tx.table<RateRecord, number>('rates').add({

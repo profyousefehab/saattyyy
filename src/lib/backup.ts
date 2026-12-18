@@ -1,5 +1,7 @@
 import {
   db,
+  actualPayStorageKey,
+  isValidPayrollKey,
   settingStorageKey,
   DEFAULT_SETTINGS,
   type EmployeeFeaturesRecord,
@@ -10,6 +12,7 @@ import {
   type SettingKey,
   type SettingRecord,
   type Settings,
+  type ActualPayRecord,
   type WorkSession,
 } from '@/lib/db';
 import { toSettings, MAX_SESSION_MS } from '@/lib/repository';
@@ -17,7 +20,7 @@ import { getActiveEmployee, getActiveEmployeeId } from '@/lib/employee-features'
 import { isRealDateKey } from '@/lib/time';
 import { AppError } from '@/lib/errors';
 
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
 export const LAST_BACKUP_STORAGE_KEY = 'saatty_last_backup_timestamp';
 
 const SETTING_KEYS: SettingKey[] = ['dailyTargetMinutes', 'plannedWorkdays', 'leaveAllowance'];
@@ -36,6 +39,7 @@ export interface BackupPayload {
     employeeFeatures?: EmployeeFeaturesRecord[];
     importHistory?: ImportHistoryRecord[];
     importDismissals?: ImportDismissalRecord[];
+    actualPay?: ActualPayRecord[];
   };
 }
 
@@ -161,6 +165,29 @@ export function validateBackup(raw: unknown, now: number = Date.now()): Validati
     }
   }
 
+  if (data.actualPay !== undefined) {
+    if (!Array.isArray(data.actualPay)) return fail('سجل القبض الفعلي في النسخة غير صالح');
+    const payMonths = new Set<string>();
+    for (let i = 0; i < data.actualPay.length; i++) {
+      const row = data.actualPay[i];
+      if (!isRecord(row) || typeof row.payrollKey !== 'string' || !isValidPayrollKey(row.payrollKey)) {
+        return fail(`شهر القبض في سجل القبض الفعلي رقم ${i + 1} غير صالح`);
+      }
+      if (payMonths.has(row.payrollKey)) return fail('النسخة فيها قبض فعلي مكرر لنفس الشهر');
+      payMonths.add(row.payrollKey);
+      if (
+        typeof row.amountPiastres !== 'number' ||
+        !Number.isInteger(row.amountPiastres) ||
+        row.amountPiastres < 0
+      ) {
+        return fail(`مبلغ القبض الفعلي في السجل رقم ${i + 1} غير صالح (لازم قرش صحيح)`);
+      }
+      if (row.recordedAt !== undefined && (typeof row.recordedAt !== 'number' || !Number.isFinite(row.recordedAt))) {
+        return fail(`تاريخ تسجيل القبض الفعلي في السجل رقم ${i + 1} غير صالح`);
+      }
+    }
+  }
+
   for (const table of ['employeeFeatures', 'importHistory', 'importDismissals'] as const) {
     if (data[table] !== undefined && !Array.isArray(data[table])) {
       return fail(`جدول ${table} في النسخة غير صالح`);
@@ -181,7 +208,7 @@ export function validateBackup(raw: unknown, now: number = Date.now()): Validati
 /** Fetch the active employee's complete data for backup. */
 export async function getCurrentBackupPayload(): Promise<BackupPayload> {
   const employeeId = getActiveEmployeeId();
-  const [sessions, rates, leaves, settingRows, employeeFeatures, importHistory, importDismissals] =
+  const [sessions, rates, leaves, settingRows, employeeFeatures, importHistory, importDismissals, actualPay] =
     await Promise.all([
       db.sessions.where('employeeId').equals(employeeId).sortBy('startedAt'),
       db.rates.where('employeeId').equals(employeeId).sortBy('effectiveFrom'),
@@ -190,6 +217,7 @@ export async function getCurrentBackupPayload(): Promise<BackupPayload> {
       db.employeeFeatures.where('employeeId').equals(employeeId).toArray(),
       db.importHistory.where('employeeId').equals(employeeId).toArray(),
       db.importDismissals.where('employeeId').equals(employeeId).toArray(),
+      db.actualPay.where('employeeId').equals(employeeId).toArray(),
     ]);
 
   return {
@@ -205,6 +233,7 @@ export async function getCurrentBackupPayload(): Promise<BackupPayload> {
       employeeFeatures,
       importHistory,
       importDismissals,
+      actualPay,
     },
   };
 }
@@ -291,7 +320,7 @@ export async function restoreBackup(
 
   await db.transaction(
     'rw',
-    [db.sessions, db.rates, db.leaves, db.settings, db.employeeFeatures, db.importHistory, db.importDismissals],
+    [db.sessions, db.rates, db.leaves, db.settings, db.employeeFeatures, db.importHistory, db.importDismissals, db.actualPay],
     async () => {
       await db.sessions.where('employeeId').equals(employeeId).delete();
       await db.rates.where('employeeId').equals(employeeId).delete();
@@ -300,6 +329,7 @@ export async function restoreBackup(
       await db.employeeFeatures.where('employeeId').equals(employeeId).delete();
       await db.importHistory.where('employeeId').equals(employeeId).delete();
       await db.importDismissals.where('employeeId').equals(employeeId).delete();
+      await db.actualPay.where('employeeId').equals(employeeId).delete();
 
       const sessions = payload.data.sessions.map((s) => ({
         employeeId,
@@ -350,6 +380,15 @@ export async function restoreBackup(
         dismissedAt: row.dismissedAt,
       }));
       if (dismissals.length > 0) await db.importDismissals.bulkPut(dismissals);
+
+      const actualPay = (payload.data.actualPay ?? []).map((row) => ({
+        key: actualPayStorageKey(employeeId, row.payrollKey),
+        employeeId,
+        payrollKey: row.payrollKey,
+        amountPiastres: row.amountPiastres,
+        recordedAt: row.recordedAt ?? Date.now(),
+      }));
+      if (actualPay.length > 0) await db.actualPay.bulkPut(actualPay);
     },
   );
 
