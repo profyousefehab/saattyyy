@@ -1,5 +1,8 @@
 import assert from 'node:assert';
 import { getGreetingInfo, daysToPayday } from '../src/lib/greeting';
+import { WISDOM_365 } from '../src/lib/wisdom';
+assert.strictEqual(WISDOM_365.length, 365);
+assert.strictEqual(new Set(WISDOM_365).size, 365);
 
 // Cairo is UTC+2 in winter: 10:00Z = 12:00 Cairo
 const at = (iso: string) => Date.parse(iso);
